@@ -1363,6 +1363,77 @@ function clnOpenInventoryReconciliation(panel,active){
  controls.onsubmit=e=>{e.preventDefault();void load();};search.oninput=draw;state.onchange=draw;void load();
 }
 
+function clnOpenPortfolioAccountV37(panel,row,active,onBack){
+ const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!=null)n.textContent=t;if(cls)n.className=cls;return n;};
+ const button=(label,type="button")=>{const b=el("button",label,"g2");b.type=type;return b;};
+ const fmt=v=>v==null?"—":new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v));
+ const key={p_ruta:row.ruta,p_fila:row.fila_tarjeta,p_col:row.columna_tarjeta};
+ const back=button("Volver a cartera"),heading=el("h4","Cuenta de cartera"),status=el("p"),body=el("div");
+ status.setAttribute("role","status");panel.replaceChildren(back,heading,status,body);
+ let busy=false,alive=true,historyPage=0,detail=null,pending=null;
+ const live=()=>alive&&active()&&panel.isConnected;
+ back.onclick=()=>{if(busy)return;if(pending&&!confirm("Hay una operación sin respuesta confirmada. Antes de intentar otro cobro, revisa el historial de esta cuenta. ¿Volver?"))return;alive=false;onBack();};
+ const field=(form,label,tag="input",type)=>{const wrap=el("label",label),input=el(tag);if(type)input.type=type;wrap.append(input);form.append(wrap);return input;};
+ const validMoney=s=>/^\d{1,12}(\.\d{1,2})?$/.test(s)&&Number.isFinite(Number(s));
+ async function load(page=0){
+  if(!live()||busy)return;busy=true;back.disabled=true;status.textContent="Consultando cuenta…";body.replaceChildren();
+  try{
+   const {data,error}=await SB.rpc("cln_cartera_detalle_v37",{...key,p_pagina:page});
+   if(!live())return;if(error||!data||!Array.isArray(data.filas)||!Array.isArray(data.cobradores))throw Error(error?.message||"Respuesta inválida");
+   detail=data;historyPage=page;draw();status.textContent="";
+  }catch(e){if(live())status.textContent="No se pudo consultar. "+String(e.message||e);}
+  finally{busy=false;if(live())back.disabled=false;}
+ }
+ function draw(){
+  const d=detail;body.replaceChildren();
+  heading.textContent=d.cliente+" · "+d.articulo;
+  body.append(el("p","Ruta: "+row.ruta+" · Valor original: "+fmt(d.valor_original)+" · Saldo histórico: "+fmt(d.saldo_historico)));
+  body.append(el("p","Saldo de apertura confirmado: "+fmt(d.saldo_confirmado)+" · Saldo operativo: "+fmt(d.saldo_operativo)));
+  if(d.estado==="pendiente_confirmacion"){
+   const form=el("form",null,"cln-adm-filters");
+   const amount=field(form,"Saldo real al corte ($)","input","number");amount.min="0";amount.max=String(d.valor_original);amount.step="0.01";amount.required=true;
+   const cut=field(form,"Fecha de corte","input","date");cut.min=d.ultimo_pago_historico;cut.max=d.hoy;cut.required=true;
+   const ref=field(form,"Referencia de verificación");ref.minLength=5;ref.maxLength=500;ref.required=true;
+   const save=button("Confirmar saldo de apertura","submit");form.append(save);
+   body.append(el("p","Verifica los pagos hasta la fecha de corte con el registro real. No copies automáticamente el saldo histórico. La confirmación no se puede sobrescribir. Los cobros nuevos deben tener fecha posterior al corte."),form);
+   form.onsubmit=async e=>{e.preventDefault();if(busy||!live()||!validMoney(amount.value)||Number(amount.value)>Number(d.valor_original)||!form.checkValidity())return;
+    const args={...key,p_saldo:amount.value,p_corte:cut.value,p_referencia:ref.value.trim()};
+    if(!confirm("¿Confirmar el saldo real de "+fmt(args.p_saldo)+" al "+args.p_corte+"? Esta acción habilita cobros posteriores al corte y no puede sobrescribirse."))return;
+    busy=true;back.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=true;status.textContent="Confirmando…";
+    try{const {data,error}=await SB.rpc("cln_cartera_confirmar_v37",args);if(!live())return;if(error||data?.confirmado!==true)throw Error(error?.message||"Respuesta no confirmada");}
+    catch(e){if(live())status.textContent="No se confirmó la respuesta: "+String(e.message||e)+". Vuelve a consultar antes de repetir.";return;}
+    finally{busy=false;if(live())back.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=false;}
+    if(live())await load();
+   };
+  }else if(d.estado==="activa"){
+   body.append(el("p","Fecha de corte: "+d.fecha_corte+". Los abonos deben ser posteriores a esta fecha. Los cobros se integran a planillas con el 10 % de comisión."));
+   if(d.fecha_corte<d.hoy){
+    const form=el("form",null,"cln-adm-filters"),amount=field(form,"Abono ($)","input","number"),date=field(form,"Fecha","input","date"),worker=field(form,"Cobrador","select"),save=button("Registrar abono","submit");
+    amount.min="0.01";amount.step="0.01";amount.max=String(d.saldo_operativo);amount.required=true;date.value=d.hoy;date.max=d.hoy;date.required=true;
+    const opt=el("option","Seleccionar cobrador");opt.value="";worker.append(opt);worker.required=true;
+    for(const w of d.cobradores){const o=el("option",w.nombre);o.value=w.id;worker.append(o);}form.append(save);body.append(form);
+    form.onsubmit=async e=>{e.preventDefault();if(!live()||busy)return;
+     if(!pending){if(!validMoney(amount.value)||Number(amount.value)<=0||Number(amount.value)>Number(d.saldo_operativo)||date.value<=d.fecha_corte||date.value>d.hoy||!form.checkValidity())return;
+      if(!confirm("¿Registrar un abono real de "+fmt(amount.value)+" el "+date.value+"? Generará una comisión del 10 %."))return;
+      pending={...key,p_op:crypto.randomUUID(),p_monto:amount.value,p_fecha:date.value,p_cobrador:worker.value};
+     }else if(!confirm("¿Reintentar exactamente el mismo abono? Se conservará su identificador para evitar duplicados."))return;
+     busy=true;back.disabled=save.disabled=amount.disabled=date.disabled=worker.disabled=true;status.textContent="Registrando abono…";
+     try{const {data,error}=await SB.rpc("cln_cartera_cobrar_v37",pending);if(!live())return;if(error||data?.registrado!==true)throw Error(error?.message||"Respuesta no confirmada");pending=null;}
+     catch(e){if(live()){status.textContent="Operación no confirmada: "+String(e.message||e)+". Reintenta el mismo envío o verifica el historial antes de iniciar otro.";save.textContent="Reintentar mismo abono";}return;}
+     finally{busy=false;if(live()){back.disabled=save.disabled=false;if(!pending)amount.disabled=date.disabled=worker.disabled=false;}}
+     if(live())await load();
+    };
+   }else body.append(el("p","No hay una fecha de cobro posterior al corte disponible todavía."));
+  }else body.append(el("p","Cuenta liquidada. No admite nuevos abonos."));
+  body.append(el("h5","Cobros posteriores al corte"));
+  if(d.filas.length){const table=el("table",null,"cln-adm-table"),wrap=el("div",null,"cln-adm-table-wrap"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["Fecha","Cobrador","Abono","Comisión","Saldo después del registro"]){const th=el("th",label);th.scope="col";head.append(th);}
+   for(const p of d.filas){const tr=tb.insertRow();for(const v of [p.fecha,p.cobrador,fmt(p.monto),fmt(p.comision),fmt(p.saldo_resultante)])tr.insertCell().textContent=String(v??"—");}wrap.append(table);body.append(wrap);
+  }else body.append(el("p","Sin cobros posteriores al corte."));
+  const pager=el("div",null,"cln-adm-pager"),prev=button("Anterior"),next=button("Siguiente");prev.disabled=historyPage===0;next.disabled=!d.hay_mas;prev.onclick=()=>{if(!pending)void load(historyPage-1);};next.onclick=()=>{if(!pending)void load(historyPage+1);};pager.append(prev,el("span","Página "+(historyPage+1)),next);body.append(pager);
+ }
+ void load();
+}
+
 function clnOpenPreparedPortfolio(panel,active){
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
  const btn=(text,type="button")=>{const b=el("button",text,"g2");b.type=type;return b;};
@@ -1374,7 +1445,7 @@ function clnOpenPreparedPortfolio(panel,active){
  for(const [name,control] of [["Ruta",route],["Buscar",query]]){const label=el("label",name);label.append(control);form.append(label);}form.append(submit,refresh);
  const summary=el("div",null,"cln-adm-pager"),status=el("p"),list=el("div",null,"cln-adm-table-wrap"),pager=el("div",null,"cln-adm-pager"),prev=btn("Anterior"),next=btn("Siguiente"),pageLabel=el("span");
  status.setAttribute("role","status");status.setAttribute("aria-live","polite");pager.append(prev,pageLabel,next);
- panel.replaceChildren(el("h4","Cartera histórica preparada"),el("p","Solo consulta administrativa. Los saldos históricos no son saldos de apertura confirmados. No se registran cobros desde esta sección."),form,summary,status,list,pager);
+ panel.replaceChildren(el("h4","Cartera histórica preparada"),el("p","Consulta administrativa. Confirma el saldo real de cada cuenta antes de registrar cobros. El saldo histórico no es saldo vigente."),form,summary,status,list,pager);
  let page=0,busy=false,more=false,filters={ruta:"",busqueda:""};
  const live=()=>active()&&panel.isConnected&&!panel.hidden;
  const controls=()=>{submit.disabled=refresh.disabled=route.disabled=query.disabled=busy;prev.disabled=busy||page===0;next.disabled=busy||!more;};
@@ -1393,7 +1464,7 @@ function clnOpenPreparedPortfolio(panel,active){
    else{
     const table=el("table",null,"cln-adm-table"),head=table.createTHead().insertRow(),body=table.createTBody();
     for(const [,label] of columns){const th=el("th",label);th.scope="col";head.append(th);}
-    for(const row of data.filas){const tr=body.insertRow();for(const [key] of columns)tr.insertCell().textContent=amounts.has(key)?fmt(row[key]):key==="estado"?(labels[row[key]]||"Por revisar"):String(row[key]??"—");}
+    const actionHead=el("th","Cuenta");actionHead.scope="col";head.insertBefore(actionHead,head.firstChild);for(const row of data.filas){const tr=body.insertRow();const action=btn("Ver cuenta");action.onclick=()=>{if(!live()||busy)return;const detail=el("section",null,"cln-adm-detail");panel.replaceChildren(detail);clnOpenPortfolioAccountV37(detail,row,live,()=>clnOpenPreparedPortfolio(panel,active));};tr.insertCell().append(action);for(const [key] of columns)tr.insertCell().textContent=amounts.has(key)?fmt(row[key]):key==="estado"?(labels[row[key]]||"Por revisar"):String(row[key]??"—");}
     list.append(table);
    }
    more=data.hay_mas;status.textContent=data.total+" cuentas encontradas";pageLabel.textContent="Página "+(page+1);
