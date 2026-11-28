@@ -107,3 +107,55 @@ END $$;
 CREATE FUNCTION public.cln_comisiones_desglose_v39(p_persona uuid,p_desde date,p_hasta date,p_pagina integer) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$ SELECT cln_admin_internal.comisiones_desglose_v39(p_persona,p_desde,p_hasta,p_pagina) $$;
 REVOKE ALL ON FUNCTION cln_admin_internal.comisiones_desglose_v39(uuid,date,date,integer),public.cln_comisiones_desglose_v39(uuid,date,date,integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION cln_admin_internal.comisiones_desglose_v39(uuid,date,date,integer),public.cln_comisiones_desglose_v39(uuid,date,date,integer) TO authenticated;
+
+
+-- Reajuste de ventas vigentes: no modificar comisiones ya pagadas.
+ALTER TABLE cln_admin_internal.contract_productivity_v39 ADD COLUMN orden_confirmacion bigint GENERATED ALWAYS AS IDENTITY;
+CREATE TABLE cln_admin_internal.productivity_adjustments_v39(
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ contrato_id uuid NOT NULL REFERENCES public.inv_contratos(id),
+ venta_anulada uuid NOT NULL REFERENCES public.inv_ventas(id),
+ numero_anterior integer NOT NULL, numero_nuevo integer NOT NULL,
+ bono_anterior numeric(12,2) NOT NULL, bono_nuevo numeric(12,2) NOT NULL,
+ registrado_por uuid NOT NULL, registrado_en timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE cln_admin_internal.productivity_adjustments_v39 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cln_admin_internal.productivity_adjustments_v39 FROM PUBLIC,anon,authenticated;
+DO $lock_cancel$
+DECLARE d text; x text:='-- 3. Bloquear cabecera de venta'; 
+BEGIN
+ SELECT pg_get_functiondef('public.inv_anular_venta(uuid,text)'::regprocedure) INTO d;
+ IF (length(d)-length(replace(d,x,'')))/length(x)<>1 THEN RAISE EXCEPTION 'Ancla de anulación inesperada';END IF;
+ EXECUTE replace(d,x,$code$
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cln-productividad-v39:'||p.vendedor_id::text||':'||p.inicio_quincena::text,0))
+ FROM cln_admin_internal.contract_productivity_v39 p JOIN public.inv_contratos c ON c.id=p.contrato_id WHERE c.venta_id=p_venta_id;
+ -- 3. Bloquear cabecera de venta$code$);
+END $lock_cancel$;
+CREATE FUNCTION cln_admin_internal.reajustar_productividad_v39() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE p cln_admin_internal.contract_productivity_v39%ROWTYPE; r record;
+BEGIN
+ IF OLD.estado<>'registrada' OR NEW.estado<>'anulada' THEN RETURN NEW; END IF;
+ SELECT q.* INTO p FROM cln_admin_internal.contract_productivity_v39 q JOIN public.inv_contratos c ON c.id=q.contrato_id WHERE c.venta_id=NEW.id;
+ IF NOT FOUND THEN RETURN NEW; END IF;
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'No autorizado'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cln-productividad-v39:'||p.vendedor_id::text||':'||p.inicio_quincena::text,0));
+ FOR r IN
+ SELECT a.*,CASE WHEN a.nuevo>20 THEN 1 ELSE 0 END bono_nuevo FROM (
+ SELECT q.contrato_id,q.numero_venta,q.bono,row_number() OVER (ORDER BY q.orden_confirmacion)::int nuevo
+ FROM cln_admin_internal.contract_productivity_v39 q JOIN public.inv_contratos c ON c.id=q.contrato_id JOIN public.inv_ventas v ON v.id=c.venta_id
+ WHERE q.vendedor_id=p.vendedor_id AND q.inicio_quincena=p.inicio_quincena AND c.estado='confirmado' AND v.estado='registrada' AND v.anulada_en IS NULL
+ ) a WHERE a.numero_venta<>a.nuevo OR a.bono<>CASE WHEN a.nuevo>20 THEN 1 ELSE 0 END
+ LOOP
+  IF r.bono<>r.bono_nuevo THEN
+   UPDATE public.inv_contratos SET comision_total=comision_total+r.bono_nuevo-r.bono,actualizado_en=now()
+   WHERE id=r.contrato_id AND comision_estado='pendiente';
+   IF NOT FOUND THEN RAISE EXCEPTION 'La anulación modifica un bono de productividad ya pagado; requiere conciliación administrativa'; END IF;
+  END IF;
+  INSERT INTO cln_admin_internal.productivity_adjustments_v39(contrato_id,venta_anulada,numero_anterior,numero_nuevo,bono_anterior,bono_nuevo,registrado_por)
+  VALUES(r.contrato_id,NEW.id,r.numero_venta,r.nuevo,r.bono,r.bono_nuevo,auth.uid());
+  UPDATE cln_admin_internal.contract_productivity_v39 SET numero_venta=r.nuevo,bono=r.bono_nuevo WHERE contrato_id=r.contrato_id;
+ END LOOP;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION cln_admin_internal.reajustar_productividad_v39() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER cln_reajustar_productividad_v39 AFTER UPDATE OF estado ON public.inv_ventas FOR EACH ROW WHEN (OLD.estado='registrada' AND NEW.estado='anulada') EXECUTE FUNCTION cln_admin_internal.reajustar_productividad_v39();
