@@ -35,3 +35,38 @@ BEGIN
  IF n<>12 THEN RAISE EXCEPTION 'Catálogo distinto al verificado'; END IF;
  IF has_function_privilege('authenticated','cln_admin_internal.bono_bateria_v39(text,integer)','EXECUTE') OR has_function_privilege('anon','cln_admin_internal.bono_bateria_v39(text,integer)','EXECUTE') THEN RAISE EXCEPTION 'Permiso inesperado'; END IF;
 END $verify$;
+
+
+-- Store the bonus at contract creation, so later catalog renaming cannot alter it.
+CREATE TABLE cln_admin_internal.contract_battery_bonus_v39(
+ contrato_id uuid PRIMARY KEY REFERENCES public.inv_contratos(id),
+ unidades integer NOT NULL CHECK(unidades>0),
+ bono numeric(14,2) NOT NULL CHECK(bono=unidades*3),
+ registrado_en timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE cln_admin_internal.contract_battery_bonus_v39 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cln_admin_internal.contract_battery_bonus_v39 FROM PUBLIC,anon,authenticated;
+DO $snapshot$
+DECLARE d text; fragment text:='UPDATE public.inv_contratos SET comision_total=v_accum_commission WHERE id=v_id;';
+BEGIN
+ SELECT pg_get_functiondef('public.inv_crear_contrato_borrador(text,uuid,uuid,date,text,text,text,numeric,numeric,date,text,text,text,numeric,numeric,boolean,jsonb,text)'::regprocedure) INTO d;
+ IF (length(d)-length(replace(d,fragment,'')))/length(fragment)<>1 THEN RAISE EXCEPTION 'Ancla de bono inesperada'; END IF;
+ EXECUTE replace(d,fragment,fragment||' IF v_bonus_accum>0 THEN INSERT INTO cln_admin_internal.contract_battery_bonus_v39(contrato_id,unidades,bono) VALUES(v_id,(v_bonus_accum/3)::integer,v_bonus_accum); END IF;');
+END $snapshot$;
+CREATE FUNCTION cln_admin_internal.comisiones_desglose_v39(p_persona uuid,p_desde date,p_hasta date,p_pagina integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE b jsonb; r jsonb; totals jsonb;
+BEGIN
+ PERFORM cln_admin_internal.autorizar_cartera_v37();
+ b:=cln_admin_internal.consultar_comisiones_planilla(p_persona,p_desde,p_hasta,p_pagina);
+ IF b->>'vinculado'<>'true' THEN RETURN b; END IF;
+ SELECT coalesce(jsonb_agg(x||jsonb_build_object('bono_baterias',coalesce(s.bono,0),'unidades_bateria',coalesce(s.unidades,0),'comision_base',(x->>'comision')::numeric-coalesce(s.bono,0)) ORDER BY ord),'[]'::jsonb) INTO r
+ FROM jsonb_array_elements(b->'filas') WITH ORDINALITY z(x,ord) LEFT JOIN cln_admin_internal.contract_battery_bonus_v39 s ON s.contrato_id=(x->>'contrato_id')::uuid;
+ SELECT jsonb_build_object('base_periodo',coalesce(sum(c.comision_total-coalesce(s.bono,0)) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'bono_periodo',coalesce(sum(s.bono) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'unidades_periodo',coalesce(sum(s.unidades) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'bono_pendiente',coalesce(sum(s.bono) FILTER(WHERE c.comision_estado='pendiente' AND c.fecha<=p_hasta),0),'base_pendiente',coalesce(sum(c.comision_total-coalesce(s.bono,0)) FILTER(WHERE c.comision_estado='pendiente' AND c.fecha<=p_hasta),0))
+ INTO totals FROM public.inv_contratos c JOIN public.inv_ventas v ON v.id=c.venta_id JOIN public.cln_payroll_people w ON w.vendedor_id=c.vendedor_id LEFT JOIN cln_admin_internal.contract_battery_bonus_v39 s ON s.contrato_id=c.id
+ WHERE w.id=p_persona AND c.estado='confirmado' AND v.estado='registrada' AND v.anulada_en IS NULL;
+ RETURN b||totals||jsonb_build_object('filas',r);
+END $$;
+CREATE FUNCTION public.cln_comisiones_desglose_v39(p_persona uuid,p_desde date,p_hasta date,p_pagina integer) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$ SELECT cln_admin_internal.comisiones_desglose_v39(p_persona,p_desde,p_hasta,p_pagina) $$;
+REVOKE ALL ON FUNCTION cln_admin_internal.comisiones_desglose_v39(uuid,date,date,integer),public.cln_comisiones_desglose_v39(uuid,date,date,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION cln_admin_internal.comisiones_desglose_v39(uuid,date,date,integer),public.cln_comisiones_desglose_v39(uuid,date,date,integer) TO authenticated;
