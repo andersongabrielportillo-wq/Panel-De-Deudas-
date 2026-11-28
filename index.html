@@ -1695,7 +1695,7 @@ function clnPrintIndividualPayroll(snapshot,active){
  text("p",snapshot.person+" · "+snapshot.role,"cln-print-meta");
  text("p","Período: "+snapshot.from+" al "+snapshot.to+" · Fecha de ingreso: "+(snapshot.entry||"Sin registrar"),"cln-print-meta");
  text("p","Generado: "+new Date().toLocaleString("es-SV",{timeZone:"America/El_Salvador",dateStyle:"medium",timeStyle:"short"}),"cln-print-meta");
- text("p",(snapshot.dirty?"BORRADOR CON CAMBIOS SIN GUARDAR. ":snapshot.revision?"Borrador guardado · Revisión "+snapshot.revision+". ":"Borrador sin guardar. ")+"No constituye comprobante de pago. Las comisiones pendientes de ventas no integran el salario líquido; las comisiones automáticas se muestran en el resumen.","cln-print-note");
+ text("p",(snapshot.dirty?"BORRADOR CON CAMBIOS SIN GUARDAR. ":snapshot.revision?"Borrador guardado · Revisión "+snapshot.revision+". ":"Borrador sin guardar. ")+"No constituye comprobante de pago. Las comisiones pendientes de ventas no integran el salario líquido; las comisiones automáticas se desglosan por contrato cuando corresponda.","cln-print-note");
  const fmt=v=>v==null||v===""?"—":String(v);
  function table(title,headers,rows){
   if(!rows.length)return;
@@ -1794,7 +1794,16 @@ function clnOpenPayrollDraft(panel,active,person,contribution,personId,range,pro
       columns:rows[0]?.map(x=>x.getAttribute("aria-label")||"Detalle")||[],
       rows:rows.filter(fields=>fields.some(x=>x.value.trim()!=="")).map(fields=>fields.map(x=>x.type==="number"?money(cents(x)):x.value.trim()))
     })).filter(x=>x.rows.length);
-    if(seller){const {data,error}=await SB.rpc("cln_comisiones_desglose_v39",{p_persona:personId,p_desde:range.from,p_hasta:range.to,p_pagina:0});if(!active())return;if(error||data?.vinculado!==true)throw Error(error?.message||"No se pudieron verificar los contratos del vendedor.");const c=k=>data[k]==null?null:Math.round(Number(data[k])*100);pendingCents=c("pendiente");basePeriodCents=c("base_periodo");batteryPeriodCents=c("bono_periodo");productivityPeriodCents=c("productividad_periodo");productivityPendingCents=c("productividad_pendiente");basePendingCents=c("base_pendiente");batteryPendingCents=c("bono_pendiente");automaticVerified=true;}
+    if(seller){
+     const params={p_persona:personId,p_desde:range.from,p_hasta:range.to,p_pagina:0};
+     const {data,error}=await SB.rpc("cln_comisiones_desglose_v39",params);
+     if(!active())return;if(error||data?.vinculado!==true||!Array.isArray(data.filas))throw Error(error?.message||"No se pudieron verificar los contratos del vendedor.");
+     const c=k=>data[k]==null?null:Math.round(Number(data[k])*100);pendingCents=c("pendiente");basePeriodCents=c("base_periodo");batteryPeriodCents=c("bono_periodo");productivityPeriodCents=c("productividad_periodo");productivityPendingCents=c("productividad_pendiente");basePendingCents=c("base_pendiente");batteryPendingCents=c("bono_pendiente");automaticVerified=true;
+     const all=[...data.filas],seen=new Set(all.map(x=>x.contrato_id));let more=data.hay_mas;
+     for(let page=1;more;page++){if(page>100)throw Error("Demasiadas páginas para imprimir; elige un período menor.");const res=await SB.rpc("cln_comisiones_desglose_v39",{...params,p_pagina:page});if(!active())return;if(res.error||!Array.isArray(res.data?.filas)||!res.data.filas.length||res.data.total!==data.total||res.data.filas.some(x=>seen.has(x.contrato_id)))throw Error("Los contratos cambiaron durante la consulta. Actualiza y vuelve a imprimir.");for(const row of res.data.filas){seen.add(row.contrato_id);all.push(row);}more=res.data.hay_mas;}
+     if(all.length!==data.total)throw Error("El total de contratos cambió. Actualiza antes de imprimir.");
+     if(all.length)details.unshift({title:"Contratos y comisiones automáticas",columns:["Fecha / contrato","Cliente y artículo","Venta","9 %","Baterías","Productividad","Comisión total","Estado"],rows:all.map(row=>[row.fecha+" · "+row.contrato,(row.cliente||"")+" · "+(row.articulo||""),money(Math.round(Number(row.venta)*100)),money(Math.round(Number(row.comision_base)*100)),money(Math.round(Number(row.bono_baterias)*100)),money(Math.round(Number(row.bono_productividad)*100)),money(Math.round(Number(row.comision)*100)),row.estado==="pagada"?"Pagada":"Pendiente"])});
+    }
     await refreshPaid();
     if(!active())return;if(!paidVerified)throw Error("No se pudieron verificar las comisiones del período; reintenta antes de imprimir.");
     recalc();
