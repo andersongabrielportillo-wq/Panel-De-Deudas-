@@ -1363,6 +1363,79 @@ function clnOpenInventoryReconciliation(panel,active){
  controls.onsubmit=e=>{e.preventDefault();void load();};search.oninput=draw;state.onchange=draw;void load();
 }
 
+function clnHistoricalPaymentsV38(host,key,active){
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n;};
+ const btn=t=>{const b=el("button",t,"g2");b.type="button";return b;};
+ const money=v=>v==null?"—":new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v));
+ const open=btn("Ver abonos históricos"),status=el("p"),content=el("div");
+ status.setAttribute("role","status");open.setAttribute("aria-expanded","false");host.append(open,status,content);
+ let busy=false,visible=false,seq=0;
+ const live=()=>active()&&host.isConnected;
+ const renderTable=(target,data,printing=false)=>{
+  const table=el("table",null,printing?"cln-print-table":"cln-adm-table"),head=table.createTHead().insertRow(),body=table.createTBody();
+  for(const caption of ["Fecha","Tipo","Abono","Saldo anotado","Cobrador / nota","Revisión"]){const th=el("th",caption);th.scope="col";head.append(th);}
+  for(const p of data.filas){const tr=body.insertRow();for(const v of [p.fecha||p.fecha_original||"Sin fecha",p.tipo==="prima"?"Prima":"Abono",p.monto==null?(p.abono_original||"—"):money(p.monto),p.saldo==null?(p.saldo_original||"—"):money(p.saldo),p.cobrador||"—",p.fecha==null||p.monto==null||p.saldo==null?"Revisar":"Registro numérico"]){tr.insertCell().textContent=String(v);}}
+  if(!data.filas.length)target.append(el("p","No se encontraron abonos históricos identificados."));else target.append(table);
+ };
+ open.onclick=async()=>{
+  if(!live())return;if(visible){seq++;visible=false;busy=false;content.replaceChildren();status.textContent="";open.textContent="Ver abonos históricos";open.setAttribute("aria-expanded","false");return;}
+  if(busy)return;visible=busy=true;const request=++seq;open.textContent="Ocultar abonos históricos";open.setAttribute("aria-expanded","true");status.textContent="Consultando Excel histórico…";
+  try{
+   const {data,error}=await SB.rpc("cln_cartera_historial_v38",key);
+   if(!live()||request!==seq)return;if(error||data?.solo_consulta!==true||!Array.isArray(data.filas))throw Error(error?.message||"Respuesta inválida");
+   status.textContent=data.fechas_recuperadas+" fechas recuperadas de "+data.abonos_esperados+" esperadas · "+data.filas_por_revisar+" filas por revisar.";
+   const note=el("p","Anotaciones originales: no son cobros nuevos ni generan comisiones. Los valores no numéricos se conservan para revisión.");
+   const wrap=el("div",null,"cln-adm-table-wrap");renderTable(wrap,data);const print=btn("Imprimir tarjeta histórica");
+   print.onclick=()=>{
+    if(!live()||!visible||request!==seq)return;
+    document.getElementById("clnPrintableInventory")?.remove();
+    const report=el("section",null,"cln-print-payroll");report.id="clnPrintableInventory";
+    report.append(el("p","COMERCIAL LÓPEZ · CL Nexus","cln-print-company"),el("h1","TARJETA HISTÓRICA DE CLIENTE"),el("p",data.cliente+" · "+data.articulo,"cln-print-meta"),el("p","Ruta: "+data.ruta+" · Vendedor histórico: "+(data.vendedor||"—"),"cln-print-meta"),el("p","Consulta histórica. No constituye comprobante de cobro ni confirmación de saldo vigente. "+data.filas_por_revisar+" filas requieren revisión.","cln-print-note"));
+    renderTable(report,data,true);document.body.append(report);try{window.print();}catch(e){report.remove();status.textContent="No se pudo imprimir.";}
+   };
+   content.replaceChildren(note,print,wrap);
+  }catch(e){if(live()&&request===seq){status.textContent="No se pudo consultar el historial. "+String(e.message||e);}}
+  finally{if(request===seq)busy=false;}
+ };
+}
+
+function clnOpenCollectionsReportV38(panel,active){
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n;};
+ const btn=(t,type="button")=>{const b=el("button",t,"g2");b.type=type;return b;};
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/El_Salvador",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const form=el("form",null,"cln-adm-filters"),from=el("input"),to=el("input"),route=el("input"),submit=btn("Consultar","submit"),status=el("p"),out=el("div");
+ for(const n of [from,to]){n.type="date";n.required=true;n.value=today;}route.maxLength=100;route.placeholder="Todas las rutas (vacío)";
+ for(const [label,n] of [["Desde",from],["Hasta",to],["Ruta exacta (opcional)",route]]){const w=el("label",label);w.append(n);form.append(w);}
+ const day=btn("Hoy"),week=btn("Últimos 7 días"),month=btn("Este mes");
+ form.append(day,week,month,submit);status.setAttribute("role","status");
+ panel.replaceChildren(el("h4","Reporte de cobros registrados"),el("p","Incluye solo los abonos operativos registrados en CL Nexus. Excluye los abonos importados, saldos de apertura y primas históricas. No sustituye el cierre de caja."),form,status,out);
+ let busy=false;
+ const live=()=>active()&&panel.isConnected;
+ const money=v=>v==null?"—":new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v));
+ const preset=(start)=>{if(busy)return;from.value=start;to.value=today;void load();};
+ day.onclick=()=>preset(today);month.onclick=()=>preset(today.slice(0,7)+"-01");week.onclick=()=>{const d=new Date(today+"T12:00:00Z");d.setUTCDate(d.getUTCDate()-6);preset(d.toISOString().slice(0,10));};
+ function table(title,rows,key,label){
+  out.append(el("h5",title));if(!rows.length){out.append(el("p","Sin cobros registrados."));return;}
+  const wrap=el("div",null,"cln-adm-table-wrap"),t=el("table",null,"cln-adm-table"),head=t.createTHead().insertRow(),body=t.createTBody();
+  for(const l of [label,"Cobros","Importe","Comisión"]){const th=el("th",l);th.scope="col";head.append(th);}
+  for(const r of rows){const tr=body.insertRow();for(const v of [r[key],r.cobros,money(r.monto),money(r.comision)])tr.insertCell().textContent=String(v??"—");}
+  wrap.append(t);out.append(wrap);
+ }
+ async function load(){
+  if(!live()||busy)return;if(!form.checkValidity()||from.value>to.value){status.textContent="Revisa el período.";return;}
+  busy=true;for(const n of [from,to,route,submit,day,week,month])n.disabled=true;out.replaceChildren();status.textContent="Consultando cobros…";
+  try{
+   const {data,error}=await SB.rpc("cln_reporte_cobros_v38",{p_desde:from.value,p_hasta:to.value,p_ruta:route.value.trim()});
+   if(!live())return;if(error||data?.solo_operaciones_registradas!==true||!["dias","rutas","cobradores"].every(k=>Array.isArray(data[k])))throw Error(error?.message||"Respuesta inválida");
+   status.textContent=data.cantidad+" cobros registrados · "+money(data.monto)+" cobrados · "+money(data.comision)+" en comisiones registradas.";
+   out.append(el("p","Cartera: "+data.cartera+" · Contratos: "+data.contratos+" · Cobros sin dato de comisión: "+data.comisiones_sin_dato));
+   table("Por día",data.dias,"fecha","Fecha");table("Por ruta",data.rutas,"ruta","Ruta");table("Por cobrador",data.cobradores,"cobrador","Cobrador");
+  }catch(e){if(live()){out.replaceChildren();status.textContent="No se pudo consultar: "+String(e.message||e);}}
+  finally{busy=false;if(live())for(const n of [from,to,route,submit,day,week,month])n.disabled=false;}
+ }
+ form.onsubmit=e=>{e.preventDefault();void load();};void load();
+}
+
 function clnOpenPortfolioAccountV37(panel,row,active,onBack){
  const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!=null)n.textContent=t;if(cls)n.className=cls;return n;};
  const button=(label,type="button")=>{const b=el("button",label,"g2");b.type=type;return b;};
@@ -1389,6 +1462,7 @@ function clnOpenPortfolioAccountV37(panel,row,active,onBack){
   heading.textContent=d.cliente+" · "+d.articulo;
   body.append(el("p","Ruta: "+row.ruta+" · Valor original: "+fmt(d.valor_original)+" · Saldo histórico: "+fmt(d.saldo_historico)));
   body.append(el("p","Saldo de apertura confirmado: "+fmt(d.saldo_confirmado)+" · Saldo operativo: "+fmt(d.saldo_operativo)));
+  body.append(el("p","Vendedor histórico: "+(d.vendedor||"—")));const history=el("section",null,"cln-adm-detail");body.append(history);clnHistoricalPaymentsV38(history,key,live);
   if(d.estado==="pendiente_confirmacion"){
    const form=el("form",null,"cln-adm-filters");
    const amount=field(form,"Saldo real al corte ($)","input","number");amount.min="0";amount.max=String(d.valor_original);amount.step="0.01";amount.required=true;
@@ -1808,6 +1882,12 @@ function clnOpenAdministrativeProjection(id,token,status){
    const opened=document.createElement("section");opened.className="cln-adm-detail";portfolioPanel=opened;portfolioButton.after(opened);
    portfolioButton.setAttribute("aria-expanded","true");portfolioButton.textContent="Ocultar cartera preparada";
    clnOpenPreparedPortfolio(opened,()=>active()&&portfolioPanel===opened);
+  };
+  const reportButton=document.createElement("button");reportButton.type="button";reportButton.className="g2";reportButton.textContent="Reporte de cobros";reportButton.setAttribute("aria-expanded","false");
+  let reportPanel=null;clnHubDetail.append(reportButton);
+  reportButton.onclick=()=>{if(!active())return;if(reportPanel){reportPanel.remove();reportPanel=null;reportButton.setAttribute("aria-expanded","false");reportButton.textContent="Reporte de cobros";return;}
+   const section=document.createElement("section");section.className="cln-adm-detail";reportPanel=section;reportButton.after(section);reportButton.setAttribute("aria-expanded","true");reportButton.textContent="Ocultar reporte de cobros";
+   clnOpenCollectionsReportV38(section,()=>active()&&reportPanel===section);
   };
 
  }
