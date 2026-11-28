@@ -53,6 +53,43 @@ BEGIN
  IF (length(d)-length(replace(d,fragment,'')))/length(fragment)<>1 THEN RAISE EXCEPTION 'Ancla de bono inesperada'; END IF;
  EXECUTE replace(d,fragment,fragment||' IF v_bonus_accum>0 THEN INSERT INTO cln_admin_internal.contract_battery_bonus_v39(contrato_id,unidades,bono) VALUES(v_id,(v_bonus_accum/3)::integer,v_bonus_accum); END IF;');
 END $snapshot$;
+
+CREATE FUNCTION cln_admin_internal.inicio_quincena_v39(p_fecha date) RETURNS date LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT make_date(extract(year FROM p_fecha)::int,extract(month FROM p_fecha)::int,CASE WHEN extract(day FROM p_fecha)<=15 THEN 1 ELSE 16 END)
+$$;
+REVOKE ALL ON FUNCTION cln_admin_internal.inicio_quincena_v39(date) FROM PUBLIC,anon,authenticated;
+CREATE TABLE cln_admin_internal.contract_productivity_v39(
+ contrato_id uuid PRIMARY KEY REFERENCES public.inv_contratos(id), vendedor_id uuid NOT NULL REFERENCES public.inv_vendedores(id),
+ inicio_quincena date NOT NULL, numero_venta integer NOT NULL CHECK(numero_venta>0),
+ bono numeric(12,2) NOT NULL CHECK(bono=CASE WHEN numero_venta>20 THEN 1 ELSE 0 END), registrado_en timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE cln_admin_internal.contract_productivity_v39 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cln_admin_internal.contract_productivity_v39 FROM PUBLIC,anon,authenticated;
+DO $productivity$
+DECLARE d text; fragment text;
+BEGIN
+ SELECT pg_get_functiondef('public.inv_confirmar_contrato(uuid,jsonb,uuid)'::regprocedure) INTO d;
+ fragment:='v_prima numeric;';
+ IF (length(d)-length(replace(d,fragment,'')))/length(fragment)<>1 THEN RAISE EXCEPTION 'Declaración inesperada';END IF;
+ d:=replace(d,fragment,fragment||' v_inicio date; v_fin date; v_num integer; v_bono numeric;');
+ fragment:='v_venta_id:=public.inv_registrar_venta(';
+ IF (length(d)-length(replace(d,fragment,'')))/length(fragment)<>1 THEN RAISE EXCEPTION 'Ancla venta inesperada';END IF;
+ d:=replace(d,fragment,$code$
+ v_inicio:=cln_admin_internal.inicio_quincena_v39(v_contrato.fecha);
+ v_fin:=CASE WHEN extract(day FROM v_inicio)=1 THEN v_inicio+15 ELSE (date_trunc('month',v_inicio)+interval '1 month')::date END;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cln-productividad-v39:'||v_contrato.vendedor_id::text||':'||v_inicio::text,0));
+ SELECT count(*)+1 INTO v_num FROM public.inv_contratos c JOIN public.inv_ventas v ON v.id=c.venta_id WHERE c.vendedor_id=v_contrato.vendedor_id AND c.fecha>=v_inicio AND c.fecha<v_fin AND c.estado='confirmado' AND v.estado='registrada' AND v.anulada_en IS NULL;
+ v_bono:=CASE WHEN v_num>20 THEN 1 ELSE 0 END;
+ v_venta_id:=public.inv_registrar_venta($code$);
+ fragment:='SET estado=''confirmado'',venta_id=v_venta_id,actualizado_en=now()';
+ IF (length(d)-length(replace(d,fragment,'')))/length(fragment)<>1 THEN RAISE EXCEPTION 'Ancla confirmación inesperada';END IF;
+ d:=replace(d,fragment,fragment||',comision_total=comision_total+v_bono');
+ fragment:='RETURN v_venta_id;';
+ IF (length(d)-length(replace(d,fragment,'')))/length(fragment)<>1 THEN RAISE EXCEPTION 'Retorno inesperado';END IF;
+ d:=replace(d,fragment,'INSERT INTO cln_admin_internal.contract_productivity_v39(contrato_id,vendedor_id,inicio_quincena,numero_venta,bono) VALUES(p_contrato_id,v_contrato.vendedor_id,v_inicio,v_num,v_bono); '||fragment);
+ EXECUTE d;
+END $productivity$;
+
 CREATE FUNCTION cln_admin_internal.comisiones_desglose_v39(p_persona uuid,p_desde date,p_hasta date,p_pagina integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE b jsonb; r jsonb; totals jsonb;
@@ -60,10 +97,10 @@ BEGIN
  PERFORM cln_admin_internal.autorizar_cartera_v37();
  b:=cln_admin_internal.consultar_comisiones_planilla(p_persona,p_desde,p_hasta,p_pagina);
  IF b->>'vinculado'<>'true' THEN RETURN b; END IF;
- SELECT coalesce(jsonb_agg(x||jsonb_build_object('bono_baterias',coalesce(s.bono,0),'unidades_bateria',coalesce(s.unidades,0),'comision_base',(x->>'comision')::numeric-coalesce(s.bono,0)) ORDER BY ord),'[]'::jsonb) INTO r
- FROM jsonb_array_elements(b->'filas') WITH ORDINALITY z(x,ord) LEFT JOIN cln_admin_internal.contract_battery_bonus_v39 s ON s.contrato_id=(x->>'contrato_id')::uuid;
- SELECT jsonb_build_object('base_periodo',coalesce(sum(c.comision_total-coalesce(s.bono,0)) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'bono_periodo',coalesce(sum(s.bono) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'unidades_periodo',coalesce(sum(s.unidades) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'bono_pendiente',coalesce(sum(s.bono) FILTER(WHERE c.comision_estado='pendiente' AND c.fecha<=p_hasta),0),'base_pendiente',coalesce(sum(c.comision_total-coalesce(s.bono,0)) FILTER(WHERE c.comision_estado='pendiente' AND c.fecha<=p_hasta),0))
- INTO totals FROM public.inv_contratos c JOIN public.inv_ventas v ON v.id=c.venta_id JOIN public.cln_payroll_people w ON w.vendedor_id=c.vendedor_id LEFT JOIN cln_admin_internal.contract_battery_bonus_v39 s ON s.contrato_id=c.id
+ SELECT coalesce(jsonb_agg(x||jsonb_build_object('bono_baterias',coalesce(s.bono,0),'unidades_bateria',coalesce(s.unidades,0),'bono_productividad',coalesce(p.bono,0),'numero_venta_quincena',p.numero_venta,'inicio_quincena',p.inicio_quincena,'comision_base',(x->>'comision')::numeric-coalesce(s.bono,0)-coalesce(p.bono,0)) ORDER BY ord),'[]'::jsonb) INTO r
+ FROM jsonb_array_elements(b->'filas') WITH ORDINALITY z(x,ord) LEFT JOIN cln_admin_internal.contract_battery_bonus_v39 s ON s.contrato_id=(x->>'contrato_id')::uuid LEFT JOIN cln_admin_internal.contract_productivity_v39 p ON p.contrato_id=(x->>'contrato_id')::uuid;
+ SELECT jsonb_build_object('base_periodo',coalesce(sum(c.comision_total-coalesce(s.bono,0)-coalesce(p.bono,0)) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'bono_periodo',coalesce(sum(s.bono) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'productividad_periodo',coalesce(sum(p.bono) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'ventas_periodo',count(*) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),'productividad_pendiente',coalesce(sum(p.bono) FILTER(WHERE c.comision_estado='pendiente' AND c.fecha<=p_hasta),0),'unidades_periodo',coalesce(sum(s.unidades) FILTER(WHERE c.fecha BETWEEN p_desde AND p_hasta),0),'bono_pendiente',coalesce(sum(s.bono) FILTER(WHERE c.comision_estado='pendiente' AND c.fecha<=p_hasta),0),'base_pendiente',coalesce(sum(c.comision_total-coalesce(s.bono,0)-coalesce(p.bono,0)) FILTER(WHERE c.comision_estado='pendiente' AND c.fecha<=p_hasta),0))
+ INTO totals FROM public.inv_contratos c JOIN public.inv_ventas v ON v.id=c.venta_id JOIN public.cln_payroll_people w ON w.vendedor_id=c.vendedor_id LEFT JOIN cln_admin_internal.contract_battery_bonus_v39 s ON s.contrato_id=c.id LEFT JOIN cln_admin_internal.contract_productivity_v39 p ON p.contrato_id=c.id
  WHERE w.id=p_persona AND c.estado='confirmado' AND v.estado='registrada' AND v.anulada_en IS NULL;
  RETURN b||totals||jsonb_build_object('filas',r);
 END $$;
