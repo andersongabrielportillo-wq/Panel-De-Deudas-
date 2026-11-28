@@ -1399,6 +1399,74 @@ function clnHistoricalPaymentsV38(host,key,active){
  };
 }
 
+function clnOpenSettlementsV39(panel,active){
+ const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!=null)n.textContent=String(t);if(cls)n.className=cls;return n;};
+ const btn=(t,type="button")=>{const n=el("button",t,"g2");n.type=type;return n;};
+ const addField=(parent,label,tag="input",type)=>{const w=el("label",label),n=el(tag);if(type)n.type=type;w.append(n);parent.append(w);return n;};
+ const fmt=v=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v));
+ const cents=v=>/^\d{1,12}(\.\d{1,2})?$/.test(v)&&Number.isSafeInteger(Math.round(Number(v)*100))?Math.round(Number(v)*100):null;
+ const todayParts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/El_Salvador",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ let today=["year","month","day"].map(k=>todayParts.find(x=>x.type===k).value).join("-");
+ const form=el("form",null,"cln-adm-filters"),date=addField(form,"Fecha","input","date"),worker=addField(form,"Cobrador","select"),route=addField(form,"Nombre de la ruta"),datalist=el("datalist"),gross=addField(form,"Total cobrado ($)","input","number"),received=addField(form,"Efectivo entregado ($)","input","number");
+ date.required=worker.required=route.required=gross.required=received.required=true;date.value=today;date.max=today;date.min="2000-01-01";route.maxLength=100;route.autocomplete="off";datalist.id="clnSettlementRoutesV39";route.setAttribute("list",datalist.id);form.append(datalist);
+ for(const input of [gross,received]){input.min="0";input.max="999999999999.99";input.step="0.01";}
+ const expenseBox=el("div"),addExpense=btn("Agregar gasto"),calculation=el("p"),note=addField(form,"Observaciones / explicación de diferencias","textarea");note.maxLength=500;
+ const save=btn("Guardar liquidación","submit"),status=el("p");status.setAttribute("role","status");calculation.setAttribute("aria-live","polite");
+ form.append(el("h5","Gastos pagados con el efectivo cobrado"),expenseBox,addExpense,calculation,save);
+ const filters=el("form",null,"cln-adm-filters"),from=addField(filters,"Desde","input","date"),to=addField(filters,"Hasta","input","date"),search=btn("Consultar liquidaciones","submit"),summary=el("p"),list=el("div"),prev=btn("Anterior"),next=btn("Siguiente"),pageLabel=el("span"),pager=el("div",null,"cln-adm-pager"),historyStatus=el("p");
+ from.value=today;to.value=today;from.required=to.required=true;filters.append(search);pager.append(prev,pageLabel,next);historyStatus.setAttribute("role","status");
+ panel.replaceChildren(el("h4","Liquidación diaria de rutas"),el("p","Registra dinero recibido físicamente en oficina, por fecha, cobrador y ruta. No crea abonos de clientes ni comisiones adicionales. Consolida una entrega por ruta, cobrador y día."),form,status,el("h4","Liquidaciones registradas"),filters,historyStatus,summary,list,pager);
+ const categories={gasolina:"Gasolina",comida:"Comida",transporte:"Transporte",estacionamiento:"Estacionamiento",otros:"Otros"};
+ let busy=false,loading=false,ready=false,pending=null,page=0,more=false,expenses=[];
+ const live=()=>active()&&panel.isConnected;
+ function controls(){for(const n of form.querySelectorAll("input,select,textarea,button"))n.disabled=busy||!!pending||!ready;save.disabled=busy||!ready;for(const n of [from,to,search])n.disabled=busy||loading;prev.disabled=busy||loading||page===0;next.disabled=busy||loading||!more;}
+ function totals(){const g=cents(gross.value),r=cents(received.value),items=expenses.map(x=>({categoria:x.cat.value,detalle:x.detail.value.trim(),monto:cents(x.amount.value)})),valid=items.every(x=>x.monto!=null&&x.monto>0&&(x.categoria!=="otros"||x.detalle.length>=3));const sum=items.reduce((a,x)=>a+(x.monto??0),0);return {g,r,items,valid,sum,expected:g==null?null:g-sum,diff:g==null||r==null?null:r-g+sum};}
+ function recalc(){const t=totals();calculation.textContent="Total gastos: "+fmt(t.sum/100)+" · Efectivo esperado: "+(t.expected==null?"—":fmt(t.expected/100))+" · "+(t.diff==null?"Diferencia: —":t.diff===0?"Cuadrado":t.diff<0?"Faltante: "+fmt(-t.diff/100):"Sobrante: "+fmt(t.diff/100));note.required=t.diff!=null&&t.diff!==0;note.minLength=note.required?5:0;}
+ function addRow(){
+  if(expenses.length>=50)return;const wrap=el("div",null,"cln-adm-filters"),cat=addField(wrap,"Tipo de gasto","select"),detail=addField(wrap,"Concepto / detalle"),amount=addField(wrap,"Importe ($)","input","number"),remove=btn("Quitar gasto");
+  for(const [v,t] of Object.entries(categories)){const o=el("option",t);o.value=v;cat.append(o);}detail.maxLength=200;amount.required=true;amount.min="0.01";amount.step="0.01";amount.max="999999999999.99";
+  const row={wrap,cat,detail,amount};expenses.push(row);wrap.append(remove);expenseBox.append(wrap);
+  cat.onchange=()=>{detail.required=cat.value==="otros";detail.minLength=detail.required?3:0;recalc();};amount.oninput=recalc;remove.onclick=()=>{if(busy||pending)return;expenses=expenses.filter(x=>x!==row);wrap.remove();recalc();};recalc();controls();
+ }
+ addExpense.onclick=addRow;gross.oninput=received.oninput=recalc;
+ function printRow(row){
+  if(!live())return;document.getElementById("clnPrintableInventory")?.remove();const doc=el("section",null,"cln-print-payroll");doc.id="clnPrintableInventory";
+  doc.append(el("p","COMERCIAL LÓPEZ · CL Nexus"),el("h1","LIQUIDACIÓN DE RUTA"+(row.anulado_en?" · ANULADA":"")),el("p",row.fecha+" · "+row.cobrador_nombre+" · "+row.ruta),el("p","Cobrado: "+fmt(row.cobrado)+" · Gastos: "+fmt(row.total_gastos)),el("p","Esperado: "+fmt(row.esperado)+" · Entregado: "+fmt(row.entregado)+" · Diferencia: "+fmt(row.diferencia)));
+  const t=el("table",null,"cln-print-table"),head=t.createTHead().insertRow(),tb=t.createTBody();for(const label of ["Tipo","Detalle","Importe"])head.append(el("th",label));for(const g of row.gastos||[]){const tr=tb.insertRow();for(const v of [categories[g.categoria]||g.categoria,g.detalle,fmt(g.monto)])tr.insertCell().textContent=String(v??"");}
+  doc.append(t,el("p","Observaciones: "+(row.nota||"—")),el("p","Registrado: "+new Date(row.registrado_en).toLocaleString("es-SV",{timeZone:"America/El_Salvador"})),el("p",row.anulado_en?"Motivo de anulación: "+row.motivo_anulacion:"Firma del cobrador: ____________________     Recibido por: ____________________","cln-print-signatures"));document.body.append(doc);try{window.print();}catch(e){doc.remove();historyStatus.textContent="No se pudo imprimir.";}
+ }
+ function showRows(data){
+  const v=data.resumen;summary.textContent="Liquidaciones vigentes: "+v.cantidad+" · Cobrado: "+fmt(v.cobrado)+" · Gastos: "+fmt(v.gastos)+" · Entregado: "+fmt(v.entregado)+" · Faltantes: "+fmt(v.faltantes)+" · Sobrantes: "+fmt(v.sobrantes);
+  const wrap=el("div",null,"cln-adm-table-wrap"),table=el("table",null,"cln-adm-table"),head=table.createTHead().insertRow(),tb=table.createTBody();
+  for(const title of ["Fecha","Cobrador","Ruta","Cobrado","Gastos","Entregado","Diferencia","Estado","Acciones"])head.append(el("th",title));
+  for(const row of data.filas){const tr=tb.insertRow();for(const v of [row.fecha,row.cobrador_nombre,row.ruta,fmt(row.cobrado),fmt(row.total_gastos),fmt(row.entregado),fmt(row.diferencia),row.anulado_en?"Anulada":"Vigente"])tr.insertCell().textContent=String(v);const cell=tr.insertCell(),detail=btn("Ver detalle"),print=btn("Imprimir");cell.append(detail,print);print.onclick=()=>printRow(row);
+   detail.onclick=()=>{if(busy)return;const old=cell.querySelector(".cln-settlement-expenses");if(old){old.remove();return;}const box=el("div",null,"cln-settlement-expenses");for(const g of row.gastos||[])box.append(el("p",(categories[g.categoria]||g.categoria)+" · "+(g.detalle||"—")+" · "+fmt(g.monto)));box.append(el("p","Observaciones: "+(row.nota||"—")));if(row.anulado_en)box.append(el("p","Motivo de anulación: "+row.motivo_anulacion));cell.append(box);};
+   if(!row.anulado_en){const cancel=btn("Anular");cell.append(cancel);cancel.onclick=async()=>{if(!live()||busy||loading||pending)return;const why=prompt("Motivo obligatorio de anulación (mínimo 5 caracteres):");if(!why||why.trim().length<5||why.trim().length>500)return;if(!confirm("¿Anular esta liquidación? Se conservará el historial y se excluirá de los totales."))return;busy=true;cancel.disabled=true;controls();try{const {data,error}=await SB.rpc("cln_anular_liquidacion_v39",{p_id:row.id,p_motivo:why.trim()});if(error||data?.anulada!==true)throw Error(error?.message||"Respuesta no confirmada");busy=false;await load();}catch(e){if(live())historyStatus.textContent="Anulación no verificada: "+String(e.message||e)+". Consulta nuevamente."; }finally{busy=false;cancel.disabled=false;if(live())controls();}};}
+  }wrap.append(table);list.replaceChildren(wrap);if(!data.filas.length)list.replaceChildren(el("p","No hay liquidaciones en el período."));
+ }
+ async function load(){
+  if(!live()||loading||busy)return;if(!from.value||!to.value||from.value>to.value){historyStatus.textContent="Revisa el rango de fechas.";return;}
+  loading=true;controls();historyStatus.textContent="Consultando liquidaciones…";summary.textContent="";list.replaceChildren();try{
+   const {data,error}=await SB.rpc("cln_consultar_liquidaciones_v39",{p_desde:from.value,p_hasta:to.value,p_pagina:page});if(!live())return;
+   if(error||!data?.resumen||!Array.isArray(data.filas)||!Array.isArray(data.cobradores)||!Array.isArray(data.rutas))throw Error(error?.message||"Respuesta inválida");
+   if(!ready){today=data.hoy;date.max=today;const blank=el("option","Selecciona cobrador");blank.value="";worker.replaceChildren(blank);for(const w of data.cobradores){const o=el("option",w.nombre);o.value=w.id;worker.append(o);}ready=true;}
+   datalist.replaceChildren(...data.rutas.map(r=>{const o=el("option");o.value=r;return o;}));more=!!data.hay_mas;pageLabel.textContent="Página "+(page+1);showRows(data);historyStatus.textContent=data.total+" registros encontrados.";
+  }catch(e){if(live()){historyStatus.textContent="No se pudo consultar: "+String(e.message||e);more=false;}}finally{loading=false;if(live())controls();}
+ }
+ form.onsubmit=async e=>{e.preventDefault();if(!live()||busy||loading||!ready)return;
+  if(!pending){const t=totals();if(!form.checkValidity()||t.g==null||t.r==null||!t.valid||t.sum>t.g||!route.value.trim()||(t.diff!==0&&note.value.trim().length<5)){status.textContent="Revisa los importes, gastos y explicación de diferencias.";return;}
+   if(!confirm("¿Registrar efectivo entregado de "+fmt(t.r/100)+" para "+route.value.trim()+"?"))return;
+   pending={p_op:crypto.randomUUID(),p_fecha:date.value,p_cobrador:worker.value,p_ruta:route.value.trim(),p_cobrado:(t.g/100).toFixed(2),p_entregado:(t.r/100).toFixed(2),p_gastos:t.items.map(x=>({...x,monto:(x.monto/100).toFixed(2)})),p_nota:note.value.trim()};
+  }else if(!confirm("¿Reintentar la misma liquidación? No se creará un duplicado."))return;
+  busy=true;controls();status.textContent="Guardando…";
+  try{const {data,error}=await SB.rpc("cln_guardar_liquidacion_v39",pending);if(!live())return;if(error||data?.guardado!==true||data.anulada)throw Error(error?.message||"Respuesta no confirmada");const savedDate=pending.p_fecha;pending=null;status.textContent="Liquidación registrada. Diferencia: "+fmt(data.diferencia);form.reset();date.value=today;for(const x of expenses)x.wrap.remove();expenses=[];save.textContent="Guardar liquidación";recalc();from.value=to.value=savedDate;page=0;busy=false;await load();}
+  catch(e){if(live()){status.textContent="Registro no verificado: "+String(e.message||e)+". Reintenta los mismos datos o consulta el registro antes de crear otra liquidación.";save.textContent="Reintentar misma liquidación";}}
+  finally{busy=false;if(live())controls();}
+ };
+ filters.onsubmit=e=>{e.preventDefault();page=0;void load();};prev.onclick=()=>{if(page>0&&!busy&&!loading){page--;void load();}};next.onclick=()=>{if(more&&!busy&&!loading){page++;void load();}};
+ recalc();controls();void load();
+}
+
 function clnOpenCollectionsReportV38(panel,active){
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n;};
  const btn=(t,type="button")=>{const b=el("button",t,"g2");b.type=type;return b;};
@@ -1894,6 +1962,11 @@ function clnOpenAdministrativeProjection(id,token,status){
   reportButton.onclick=()=>{if(!active())return;if(reportPanel){reportPanel.remove();reportPanel=null;reportButton.setAttribute("aria-expanded","false");reportButton.textContent="Reporte de cobros";return;}
    const section=document.createElement("section");section.className="cln-adm-detail";reportPanel=section;reportButton.after(section);reportButton.setAttribute("aria-expanded","true");reportButton.textContent="Ocultar reporte de cobros";
    clnOpenCollectionsReportV38(section,()=>active()&&reportPanel===section);
+  };
+  const settlementButton=document.createElement("button");settlementButton.type="button";settlementButton.className="g2";settlementButton.textContent="Liquidación diaria de rutas";settlementButton.setAttribute("aria-expanded","false");
+  let settlementPanel=null;clnHubDetail.append(settlementButton);
+  settlementButton.onclick=()=>{if(!active())return;if(settlementPanel){if(!confirm("¿Cerrar liquidación? Comprueba que hayas guardado los datos ingresados."))return;settlementPanel.remove();settlementPanel=null;settlementButton.setAttribute("aria-expanded","false");settlementButton.textContent="Liquidación diaria de rutas";return;}
+   const section=document.createElement("section");section.className="cln-adm-detail";settlementPanel=section;settlementButton.after(section);settlementButton.setAttribute("aria-expanded","true");settlementButton.textContent="Cerrar liquidación de rutas";clnOpenSettlementsV39(section,()=>active()&&settlementPanel===section);
   };
 
  }
