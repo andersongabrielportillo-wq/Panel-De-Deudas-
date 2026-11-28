@@ -1542,6 +1542,35 @@ function clnDraftPayrollTotals(base,earnings,deductions){
 function clnCollectionTenPercent(cents){if(cents===null||cents===0)return null;if(!Number.isSafeInteger(cents)||cents<0||cents>100000000000)throw Error("Cobro inválido");return Math.round(cents/10);}
 function clnPayrollWeekday(date){if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return "";const day=new Date(date+"T12:00:00Z");if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==date)return "";return new Intl.DateTimeFormat("es-SV",{weekday:"long",timeZone:"UTC"}).format(day);}
 function clnPayrollWithPaid(t,paid){if(paid!==null&&(!Number.isSafeInteger(paid)||paid<0))throw Error("Importe pagado no válido");const gross=t.gross===null&&paid===null?null:(t.gross??0)+(paid??0);if(gross!==null&&!Number.isSafeInteger(gross))throw Error("Total fuera de rango");return {gross,discount:t.discount,paid,net:t.net};}
+function clnPrintIndividualPayroll(snapshot,active){
+ if(!active())return false;
+ const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n;};
+ document.getElementById("clnPrintableInventory")?.remove();
+ const root=make("section",null,"cln-print-payroll");root.id="clnPrintableInventory";root.setAttribute("aria-label","Planilla individual para impresión");
+ const text=(tag,value,cls)=>root.append(make(tag,value,cls));
+ text("p","COMERCIAL LÓPEZ · CL Nexus","cln-print-company");
+ text("h1","PLANILLA INDIVIDUAL");
+ text("p",snapshot.person+" · "+snapshot.role,"cln-print-meta");
+ text("p","Período: "+snapshot.from+" al "+snapshot.to+" · Fecha de ingreso: "+(snapshot.entry||"Sin registrar"),"cln-print-meta");
+ text("p","Generado: "+new Date().toLocaleString("es-SV",{timeZone:"America/El_Salvador",dateStyle:"medium",timeStyle:"short"}),"cln-print-meta");
+ text("p",(snapshot.dirty?"BORRADOR CON CAMBIOS SIN GUARDAR. ":snapshot.revision?"Borrador guardado · Revisión "+snapshot.revision+". ":"Borrador sin guardar. ")+"No constituye comprobante de pago. Las comisiones pendientes de ventas no integran el salario líquido; las comisiones automáticas se muestran en el resumen.","cln-print-note");
+ const fmt=v=>v==null||v===""?"—":String(v);
+ function table(title,headers,rows){
+  if(!rows.length)return;
+  text("h2",title);
+  const t=make("table",null,"cln-print-table"),head=t.createTHead().insertRow(),body=t.createTBody();
+  for(const label of headers){const th=make("th",label);th.scope="col";head.append(th);}
+  for(const values of rows){const tr=body.insertRow();for(const value of values)tr.insertCell().textContent=fmt(value);}
+  root.append(t);
+ }
+ table("Resumen de remuneración",["Concepto","Importe"],snapshot.summary);
+ for(const section of snapshot.sections)table(section.title,section.columns,section.rows);
+ text("p","Firma de revisión: ____________________     Firma del colaborador: ____________________","cln-print-meta cln-print-signatures");
+ if(!active())return false;
+ document.body.append(root);
+ try{window.print();return true;}catch(e){root.remove();throw e;}
+}
+
 function clnOpenPayrollDraft(panel,active,person,contribution,personId,range,profile={}){
  const current=profile.estado_laboral==="actual",seller=current&&profile.cargo_actual==="vendedor",collector=current&&profile.cargo_actual==="cobrador",secretary=current&&profile.cargo_actual==="secretaria";
  const heading=document.createElement("h5");heading.textContent="Planilla individual · "+person;
@@ -1605,6 +1634,31 @@ function clnOpenPayrollDraft(panel,active,person,contribution,personId,range,pro
   for(const [key,label] of [["anticipos","Anticipos"],["faltantes","Faltantes"],["hurtos","Hurtos"],["articulos","Artículos"],["varios","Varios"]])detail(key,label,key==="anticipos"?[["Fecha","date"],["Detalle","text"],["Valor","number"]]:[["Detalle","text"],["Valor","number"]],discounts,key==="anticipos"?2:1);
   recalc();
   const save=document.createElement("button");save.type="button";save.className="g2";save.textContent="Guardar planilla";workspace.append(save);
+  const print=document.createElement("button");print.type="button";print.className="g2";print.textContent="Imprimir planilla";workspace.append(print);
+  print.onclick=async()=>{
+   if(!active()||print.disabled||save.disabled)return;
+   if(dirty&&!confirm("La planilla tiene cambios sin guardar. ¿Imprimir como borrador?"))return;
+   const disabled=[...workspace.querySelectorAll("input,button,select")],prior=disabled.map(x=>x.disabled);disabled.forEach(x=>x.disabled=true);
+   try{
+    const money=v=>v===null?"—":new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(v/100);
+    const baseValues=manual.map(cents);earned.map(cents);discounts.map(cents);pending.map(cents);
+    const details=Object.entries(sections).map(([key,rows])=>({
+      title:({cobros:"Cobros externos",ventas:"Ventas manuales externas",pendientes:"Ventas pendientes (informativo)",anticipos:"Anticipos",faltantes:"Faltantes",hurtos:"Hurtos",articulos:"Artículos",varios:"Varios"})[key]||key,
+      columns:rows[0]?.map(x=>x.getAttribute("aria-label")||"Detalle")||[],
+      rows:rows.filter(fields=>fields.some(x=>x.value.trim()!=="")).map(fields=>fields.map(x=>x.type==="number"?money(cents(x)):x.value.trim()))
+    })).filter(x=>x.rows.length);
+    await refreshPaid();
+    if(!active())return;if(!paidVerified)throw Error("No se pudieron verificar las comisiones del período; reintenta antes de imprimir.");
+    recalc();
+    const summaryRows=[...["Sueldo base","Días adicionales","Otros ingresos"].map((label,i)=>[label,money(baseValues[i])]),
+     ...Object.entries(summaryOutputs).map(([key,o])=>[({cobros:"Comisiones por cobros externos",ventas:"Comisiones por ventas externas",anticipos:"Anticipos",faltantes:"Faltantes",hurtos:"Hurtos",articulos:"Artículos",varios:"Varios"})[key]||key,o.textContent||"—"]),
+     ...Object.entries(autoOutputs).map(([key,o])=>[({pending:"Comisiones de ventas pendientes (informativo)",projected:"Proyección con pendientes (informativo)",collected:"Cobros registrados en rutas",collection:"Comisión automática de cobros (10 %)"})[key]||key,o.textContent||"—"]),
+     ...["Devengado registrado","Menos descuentos","Comisiones ya pagadas","A pagar (borrador)"].map((label,i)=>[label,display[i].textContent||"—"])];
+    clnPrintIndividualPayroll({person,role:current?(profile.cargo_actual||"Colaborador")+(profile.sueldo_fijo?" · Sueldo fijo":" · Por comisión"):"Trabajador antiguo",from:range.from,to:range.to,entry:entry.value,dirty,revision,summary:summaryRows,sections:details},active);
+   }catch(e){if(active())result.textContent="No se pudo imprimir: "+String(e.message||e);}
+   finally{if(active())disabled.forEach((x,i)=>x.disabled=prior[i]);}
+  };
+
   const result=document.createElement("p");result.setAttribute("role","status");workspace.append(result);result.textContent=revision?"Revisión guardada: "+revision:"Borrador vacío.";
   save.onclick=async()=>{if(!active()||save.disabled)return;let data;try{data={base:manual.map(cents),fecha_ingreso:entry.value||null,secciones:Object.fromEntries(Object.entries(sections).map(([k,rows])=>[k,rows.map(fields=>fields.map(input=>input.type==="number"?cents(input):(input.value.trim()||null))).filter(row=>row.some(v=>v!==null))]))};}catch(e){result.textContent=String(e.message||e);return;}
    if(!confirm("¿Guardar este borrador del período seleccionado? No liquida salarios."))return;
@@ -3623,6 +3677,11 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
  #clnPrintableInventory .cln-print-table th:nth-child(4),#clnPrintableInventory .cln-print-table td:nth-child(4){width:15%;text-align:center}
  #clnPrintableInventory .cln-print-table th:nth-child(5),#clnPrintableInventory .cln-print-table td:nth-child(5){width:18%;text-align:center}
  #clnPrintableInventory .cln-print-table tbody tr:nth-child(even){background:#f6f8fb}
+ #clnPrintableInventory.cln-print-payroll h2{font:bold 12pt/1.3 Arial,sans-serif;color:#112747;margin:14pt 0 5pt;break-after:avoid}
+ #clnPrintableInventory.cln-print-payroll .cln-print-table th,#clnPrintableInventory.cln-print-payroll .cln-print-table td{width:auto!important;text-align:left!important}
+ #clnPrintableInventory.cln-print-payroll .cln-print-table td:last-child{text-align:right!important}
+ #clnPrintableInventory.cln-print-payroll .cln-print-signatures{margin-top:28pt;break-inside:avoid}
+
 }
 
 /* Historial compacto por módulo, con fecha y hora registradas por el servidor. */
