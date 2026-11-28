@@ -1363,6 +1363,48 @@ function clnOpenInventoryReconciliation(panel,active){
  controls.onsubmit=e=>{e.preventDefault();void load();};search.oninput=draw;state.onchange=draw;void load();
 }
 
+function clnOpenPreparedPortfolio(panel,active){
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+ const btn=(text,type="button")=>{const b=el("button",text,"g2");b.type=type;return b;};
+ const option=(v,t)=>{const o=el("option",t);o.value=v;return o;};
+ const money=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
+ const fmt=v=>v==null||!Number.isFinite(Number(v))?"—":money.format(Number(v));
+ const form=el("form",null,"cln-adm-filters"),route=el("select"),query=el("input"),submit=btn("Buscar","submit"),refresh=btn("Actualizar");
+ route.append(option("","Todas las rutas"));query.type="search";query.maxLength=200;query.autocomplete="off";query.placeholder="Nombre, artículo o vendedor";
+ for(const [name,control] of [["Ruta",route],["Buscar",query]]){const label=el("label",name);label.append(control);form.append(label);}form.append(submit,refresh);
+ const summary=el("div",null,"cln-adm-pager"),status=el("p"),list=el("div",null,"cln-adm-table-wrap"),pager=el("div",null,"cln-adm-pager"),prev=btn("Anterior"),next=btn("Siguiente"),pageLabel=el("span");
+ status.setAttribute("role","status");status.setAttribute("aria-live","polite");pager.append(prev,pageLabel,next);
+ panel.replaceChildren(el("h4","Cartera histórica preparada"),el("p","Solo consulta administrativa. Los saldos históricos no son saldos de apertura confirmados. No se registran cobros desde esta sección."),form,summary,status,list,pager);
+ let page=0,busy=false,more=false,filters={ruta:"",busqueda:""};
+ const live=()=>active()&&panel.isConnected&&!panel.hidden;
+ const controls=()=>{submit.disabled=refresh.disabled=route.disabled=query.disabled=busy;prev.disabled=busy||page===0;next.disabled=busy||!more;};
+ const columns=[["ruta","Ruta"],["cliente","Cliente"],["articulo","Artículo"],["vendedor","Vendedor histórico"],["valor_original","Valor original"],["pagos_historicos","Pagos históricos"],["primas_marcadas","Primas"],["saldo_historico","Saldo histórico"],["ultimo_pago","Último abono"],["saldo_operativo","Saldo operativo confirmado"],["estado","Estado"]];
+ const amounts=new Set(["valor_original","pagos_historicos","primas_marcadas","saldo_historico","saldo_operativo"]);
+ const labels={pendiente_confirmacion:"Pendiente de confirmar",activa:"Activa",liquidada:"Liquidada"};
+ async function load(){
+  if(!live()||busy)return;busy=true;more=false;controls();summary.replaceChildren();list.replaceChildren();pageLabel.textContent="";status.textContent="Consultando cartera…";
+  try{
+   const {data,error}=await SB.rpc("cln_cartera_apertura_v35",{p_ruta:filters.ruta,p_busqueda:filters.busqueda,p_pagina:page});
+   if(!live())return;
+   if(error||!data||data.solo_lectura!==true||!Array.isArray(data.filas)||data.filas.length>50||!Array.isArray(data.rutas)||!Number.isInteger(data.total)||data.total<0||typeof data.hay_mas!=="boolean"||!data.resumen)throw Error("Consulta no disponible");
+   route.replaceChildren(option("","Todas las rutas"),...data.rutas.map(r=>option(String(r),String(r))));route.value=filters.ruta;
+   for(const [k,v] of [["Cuentas",data.total],["Saldo histórico",fmt(data.resumen.saldo_historico)],["Pendientes",data.resumen.pendientes],["Activas",data.resumen.activas],["Liquidadas",data.resumen.liquidadas],["Saldo operativo",fmt(data.resumen.saldo_operativo)]]){const n=el("div");n.append(el("span",k+" "),el("strong",String(v??"—")));summary.append(n);}
+   if(!data.filas.length)list.append(el("p","No hay cuentas para esta búsqueda."));
+   else{
+    const table=el("table",null,"cln-adm-table"),head=table.createTHead().insertRow(),body=table.createTBody();
+    for(const [,label] of columns){const th=el("th",label);th.scope="col";head.append(th);}
+    for(const row of data.filas){const tr=body.insertRow();for(const [key] of columns)tr.insertCell().textContent=amounts.has(key)?fmt(row[key]):key==="estado"?(labels[row[key]]||"Por revisar"):String(row[key]??"—");}
+    list.append(table);
+   }
+   more=data.hay_mas;status.textContent=data.total+" cuentas encontradas";pageLabel.textContent="Página "+(page+1);
+  }catch(e){if(live()){summary.replaceChildren();list.replaceChildren();status.textContent="No se pudo consultar la cartera. Verifica la sesión administrativa o vuelve a intentarlo.";}}
+  finally{busy=false;if(live())controls();}
+ }
+ form.onsubmit=e=>{e.preventDefault();if(busy)return;filters={ruta:route.value,busqueda:query.value.trim()};page=0;void load();};
+ refresh.onclick=()=>void load();prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};next.onclick=()=>{if(!busy&&more){page++;void load();}};
+ controls();void load();
+}
+
 function clnOpenHistoricalRoutes(panel,active){
  const heading=document.createElement("h4");heading.textContent="Tarjetas históricas de rutas";
  const note=document.createElement("p");note.textContent="Solo consulta. El saldo anotado en Excel no es un saldo vigente confirmado. No se permite registrar abonos sobre estas tarjetas hasta conciliar su identidad y estado.";
@@ -1632,6 +1674,17 @@ function clnOpenAdministrativeProjection(id,token,status){
   const historicPanel=document.createElement("section");historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");
   clnHubDetail.append(historicButton,historicPanel);
   historicButton.onclick=()=>{if(!active())return;historicPanel.hidden=!historicPanel.hidden;historicButton.setAttribute("aria-expanded",String(!historicPanel.hidden));historicButton.textContent=historicPanel.hidden?"Consultar tarjetas históricas":"Ocultar tarjetas históricas";if(!historicPanel.hidden&&!historicPanel.hasChildNodes())clnOpenHistoricalRoutes(historicPanel,active);};
+  const portfolioButton=document.createElement("button");portfolioButton.type="button";portfolioButton.className="g2";portfolioButton.textContent="Consultar cartera preparada";portfolioButton.setAttribute("aria-expanded","false");
+  let portfolioPanel=null;
+  clnHubDetail.append(portfolioButton);
+  portfolioButton.onclick=()=>{
+   if(!active())return;
+   if(portfolioPanel){portfolioPanel.remove();portfolioPanel=null;portfolioButton.setAttribute("aria-expanded","false");portfolioButton.textContent="Consultar cartera preparada";return;}
+   const opened=document.createElement("section");opened.className="cln-adm-detail";portfolioPanel=opened;portfolioButton.after(opened);
+   portfolioButton.setAttribute("aria-expanded","true");portfolioButton.textContent="Ocultar cartera preparada";
+   clnOpenPreparedPortfolio(opened,()=>active()&&portfolioPanel===opened);
+  };
+
  }
  function draw(rows){
   const table=document.createElement("table");table.className="cln-adm-table";
