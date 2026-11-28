@@ -1916,6 +1916,27 @@ function clnOpenPayrollCommissions(panel,active,personId,personName,range,onRefr
  prev.onclick=()=>{if(!busy&&!pending&&page>0){page--;void load();}};next.onclick=()=>{if(!busy&&!pending&&more){page++;void load();}};refresh.onclick=()=>{if(!busy)void load();};void load();
 }
 
+async function clnSearchRouteClientsV41(client,term,range,active){
+ const q=String(term??"").trim();
+ if(!q||q.length<3||q.length>100)throw Error("Escribí un nombre de al menos 3 caracteres o el DUI completo.");
+ const isDui=/^(?:\d{9}|\d{8}-\d)$/.test(q);
+ if(/^[\d\s-]+$/.test(q)&&!isDui)throw Error("Escribí el DUI completo de 9 dígitos, con o sin guion.");
+ const {data:matches,error}=await client.rpc("inv_buscar_contratos",{p_busqueda:isDui?q.replace("-",""):q});
+ if(!active())return null;
+ if(error||!Array.isArray(matches))throw Error(error?.message||"Búsqueda no disponible");
+ const ids=new Set(matches.filter(x=>x.estado==="confirmado").map(x=>x.id));
+ const rows=[];const seen=new Set();
+ if(ids.size)for(let p=0;p<100;p++){
+  const res=await client.rpc("cln_consultar_integracion",{p_tipo:"rutas",p_desde:range.from,p_hasta:range.to,p_pagina:p});
+  if(!active())return null;
+  if(res.error||!Array.isArray(res.data?.filas))throw Error(res.error?.message||"No se pudo consultar las cuentas");
+  for(const x of res.data.filas)if(ids.has(x.contrato_id)&&!seen.has(x.contrato_id)){seen.add(x.contrato_id);rows.push(x);}
+  if(!res.data.hay_mas||seen.size===ids.size)break;
+  if(p===99)throw Error("Período demasiado amplio; reduce las fechas de búsqueda.");
+ }
+ return {rows,limited:matches.length>=60};
+}
+
 function clnOpenAdministrativeProjection(id,token,status){
  const kind={clnHubLedger:"libro",clnHubRoutes:"rutas",clnHubPayroll:"planillas"}[id];
  const fields={
@@ -1930,6 +1951,8 @@ function clnOpenAdministrativeProjection(id,token,status){
  const dateField=(label,value)=>{const wrap=document.createElement("label");wrap.textContent=label;const input=document.createElement("input");input.type="date";input.required=true;input.value=value;wrap.append(input);form.append(wrap);return input};
  const from=dateField("Desde",kind==="rutas"?getDate("year")+"-01-01":today.slice(0,7)+"-01");
  const to=dateField("Hasta",today);
+ const routeSearch=document.createElement("input");routeSearch.type="search";routeSearch.maxLength=100;routeSearch.autocomplete="off";routeSearch.placeholder="Nombre o DUI del cliente";
+ if(kind==="rutas"){const label=document.createElement("label");label.textContent="Buscar cliente";label.append(routeSearch);form.append(label);}
  const refresh=document.createElement("button");refresh.type="submit";refresh.className="g2";refresh.textContent="Actualizar";form.append(refresh);
  const list=document.createElement("div");list.className="cln-adm-table-wrap";
  const pager=document.createElement("div");pager.className="cln-adm-pager";
@@ -1944,7 +1967,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  const workforceFilter=document.createElement("select");workforceFilter.setAttribute("aria-label","Grupo de trabajadores");for(const [value,label] of [["actual","Trabajadores actuales"],["vendedor","Vendedores actuales"],["cobrador","Cobradores actuales"],["secretaria","Secretaría"],["antiguo","Trabajadores antiguos"]]){const option=document.createElement("option");option.value=value;option.textContent=label;workforceFilter.append(option);}
  if(kind==="planillas"){searchArea.append(workforceFilter,payrollSearch,resultsCount);clnHubDetail.append(form,searchArea,detailPanel,list,pager);pager.hidden=true;}
  else clnHubDetail.append(form,list,pager,detailPanel);
- let page=0,busy=false,more=false,activeRange={from:from.value,to:to.value},timer=null,payrollRows=[],payrollOpen=false,payrollDirty=false;
+ let page=0,busy=false,more=false,activeRange={from:from.value,to:to.value},routeTerm="",timer=null,payrollRows=[],payrollOpen=false,payrollDirty=false;
  const normalizeName=x=>String(x??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es-SV").trim();
  function filterPayroll(){const words=normalizeName(payrollSearch.value).split(/\s+/).filter(Boolean);const group=workforceFilter.value;const scoped=payrollRows.filter(r=>group==="antiguo"?r.estado_laboral!=="actual":r.estado_laboral==="actual"&&(group==="actual"||r.cargo_actual===group));const matches=scoped.filter(r=>words.every(w=>normalizeName(r.vendedor+" "+(r.nombre_original||"")).includes(w)));resultsCount.textContent=matches.length+" de "+scoped.length+" personas";draw(matches);}
  workforceFilter.onchange=filterPayroll;
@@ -2054,6 +2077,13 @@ function clnOpenAdministrativeProjection(id,token,status){
  async function load(){
   if(!active()||busy)return;busy=true;refresh.disabled=true;prev.disabled=true;next.disabled=true;
   try{
+   if(kind==="rutas"&&routeTerm){
+    const found=await clnSearchRouteClientsV41(SB,routeTerm,activeRange,active);
+    if(!active()||!found)return;
+    more=false;page=0;draw(found.rows);pageLabel.textContent="Resultados";
+    status.textContent=found.rows.length+" cuenta(s) encontradas en el período."+ (found.limited?" La búsqueda alcanzó el límite de 60 contratos; escribe un nombre más específico o el DUI completo.":"");
+    return;
+   }
    const {data,error}=await SB.rpc("cln_consultar_integracion",{p_tipo:kind,p_desde:activeRange.from,p_hasta:activeRange.to,p_pagina:kind==="planillas"?0:page});
    if(!active())return;
    if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta no válida");
@@ -2069,11 +2099,11 @@ function clnOpenAdministrativeProjection(id,token,status){
   }catch(e){if(active()){list.replaceChildren();status.textContent="No se pudo consultar: "+String(e.message||e);more=false;}}
   finally{busy=false;if(active()){refresh.disabled=false;prev.disabled=page===0;next.disabled=!more;}}
  }
- form.onsubmit=e=>{e.preventDefault();if(busy)return;if(from.value>to.value||(Date.parse(to.value)-Date.parse(from.value))/86400000>366){status.textContent="Elegí un período válido de hasta 366 días.";return;}if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cambiar el período.";return;}selection++;detailPanel.replaceChildren();activeRange={from:from.value,to:to.value};page=0;void load();};
+ form.onsubmit=e=>{e.preventDefault();if(busy)return;if(from.value>to.value||(Date.parse(to.value)-Date.parse(from.value))/86400000>366){status.textContent="Elegí un período válido de hasta 366 días.";return;}if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cambiar el período.";return;}selection++;detailPanel.replaceChildren();activeRange={from:from.value,to:to.value};routeTerm=kind==="rutas"?routeSearch.value.trim():"";page=0;void load();};
  prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};
  next.onclick=()=>{if(!busy&&more){page++;void load();}};
  void load();
- timer=setInterval(()=>{if(!active()){clearInterval(timer);return;}if(document.visibilityState==="visible"&&!payrollOpen)void load();},15000);
+ timer=setInterval(()=>{if(!active()){clearInterval(timer);return;}if(document.visibilityState==="visible"&&!payrollOpen&&!(kind==="rutas"&&routeTerm))void load();},15000);
 }
 
 async function openIndependentModule(id){
