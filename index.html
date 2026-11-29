@@ -2109,10 +2109,10 @@ function clnOpenAdministrativeProjection(id,token,status){
   const activeList=document.createElement("p");activeList.textContent=CLN_ACTIVE_ROUTES_V42.map(x=>x[1]).join(" · ");directory.append(activeList);
   const archive=document.createElement("details"),label=document.createElement("summary");label.textContent="Rutas antiguas y archivos históricos";archive.append(label);
   const names=document.createElement("p");names.textContent=CLN_ARCHIVED_SHEETS_V42.map(x=>x.trim()).join(" · ");archive.append(names);directory.append(archive);
-  const warning=document.createElement("p");warning.textContent="Directorio del Excel recibido. Las tarjetas de algunas hojas todavía no están importadas. El archivo histórico es de consulta.";directory.append(warning);
+  const warning=document.createElement("p");warning.textContent="Archivo de tarjetas: las rutas activas admiten cobros después de confirmar el saldo de apertura. Las antiguas y canceladas son de consulta.";directory.append(warning);
   const importDetails=document.createElement("details"),importTitle=document.createElement("summary"),importPanel=document.createElement("section");
   importTitle.textContent="Importar archivo completo de tarjetas";importDetails.append(importTitle,importPanel);directory.append(importDetails);
-  importDetails.addEventListener("toggle",()=>{if(importDetails.open&&!importPanel.hasChildNodes())clnImportArchiveV43(importPanel,()=>active()&&importPanel.isConnected,()=>{warning.textContent="Archivo completo incorporado. Las tarjetas históricas son de consulta.";if(!historicPanel.hidden)clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden);});});
+  importDetails.addEventListener("toggle",()=>{if(importDetails.open&&!importPanel.hasChildNodes())clnImportArchiveV43(importPanel,()=>active()&&importPanel.isConnected,()=>{warning.textContent="Archivo completo incorporado. Las tarjetas de rutas activas admiten cobros después de confirmar su saldo.";if(!historicPanel.hidden)clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden);});});
   clnHubDetail.append(directory);
   const historicButton=document.createElement("button");historicButton.type="button";historicButton.className="g2";historicButton.textContent="Consultar tarjetas históricas";
   const historicPanel=document.createElement("section");historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");
@@ -2124,7 +2124,7 @@ function clnOpenAdministrativeProjection(id,token,status){
   clnHubDetail.append(portfolioButton);
   portfolioButton.onclick=()=>{
    if(!active())return;
-   if(portfolioPanel){portfolioPanel.remove();portfolioPanel=null;portfolioButton.setAttribute("aria-expanded","false");portfolioButton.textContent="Consultar cartera preparada";return;}
+   if(portfolioPanel){portfolioPanel.remove();portfolioPanel=null;portfolioButton.setAttribute("aria-expanded","false");portfolioButton.textContent="Consultar cartera anterior";return;}
    const opened=document.createElement("section");opened.className="cln-adm-detail";portfolioPanel=opened;portfolioButton.after(opened);
    portfolioButton.setAttribute("aria-expanded","true");portfolioButton.textContent="Ocultar cartera anterior";
    clnOpenPreparedPortfolio(opened,()=>active()&&portfolioPanel===opened);
