@@ -1,0 +1,83 @@
+name: Publicar CL Nexus v43 - archivo completo de tarjetas
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: cln-pages-deployment
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'ecd7ac4d8e68158d5b78fc4de1a1496f4e746e8e'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar v43, inicio unico y puerta de Deudas
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 'ecd7ac4d8e68158d5b78fc4de1a1496f4e746e8e'
+          node --check sw.js
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const assert = require('node:assert/strict');
+          const html = fs.readFileSync('index.html','utf8');
+          const sw = fs.readFileSync('sw.js','utf8');
+          const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
+          for (const marker of ['const DEBT_GATE_ENABLED=true;','await controller.open(password);','void openIndependentModule("clnHubInventory")','Trabajadores antiguos','Consultar cartera preparada','SB.rpc("cln_cartera_apertura_v35"','SB.rpc("cln_cartera_confirmar_v37"','SB.rpc("cln_cartera_cobrar_v37"','SB.rpc("cln_cartera_detalle_v37"','Imprimir planilla','function clnPrintIndividualPayroll','SB.rpc("cln_cartera_historial_v38"','SB.rpc("cln_reporte_cobros_v38"','Imprimir tarjeta histórica','SB.rpc("cln_comisiones_desglose_v39"','SB.rpc("cln_guardar_liquidacion_v39"','SB.rpc("cln_consultar_liquidaciones_v39"','SB.rpc("cln_anular_liquidacion_v39"','Liquidación diaria de rutas','Bono de productividad del período','clnBatteryBonusCents','Contratos y comisiones automáticas']) assert.ok(html.includes(marker),marker);
+          assert.equal((html.match(/id="authLogin"/g)||[]).length,1);
+          assert.ok(!html.includes('historyButton.textContent="Consultar historial"'));
+          assert.ok(!html.includes('field("Número de contrato"'));
+          assert.ok(html.includes('params.p_numero="CLN-"+operationId'));
+          assert.ok(html.includes('const operationId=integratedPending?.op||crypto.randomUUID()'));
+          assert.ok(html.includes('function clnSearchRouteClientsV41'));
+          assert.ok(html.includes('CLN_ACTIVE_ROUTES_V42'));
+          assert.ok(html.includes('Rutas antiguas y archivos históricos'));
+          assert.ok(html.includes('showHistoricalSearch(routeTerm)'));
+          assert.ok(html.includes('clnImportArchiveV43'));
+          assert.ok(html.includes('cln_importar_archivo_v43'));
+          assert.ok(html.includes('cln_buscar_archivo_v43'));
+          assert.ok(html.includes('cln_tarjeta_archivo_v43'));
+          assert.ok(html.includes('Nombre o DUI del cliente'));
+          assert.ok(sw.includes('panel-de-deudas-shell-v43-archivo-completo'));
+          assert.ok(sw.includes('if (url.origin !== self.location.origin) return'));
+          assert.equal(manifest.start_url,'./');
+          assert.equal(manifest.scope,'./');
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
+          assert.ok(scripts.length>=3);
+          for (const code of scripts) new vm.Script(code);
+          NODE
+      - name: Empaquetar exclusivamente el shell publico
+        run: |
+          set -eu
+          mkdir -p _pages_cln/icons
+          cp index.html sw.js manifest.webmanifest _pages_cln/
+          for f in cl-nexus-reader.cjs cl-nexus-actions.cjs cln-http-auth-probe.cjs debt-gate-client.cjs debt-module-controller.cjs debt-cache-preflight.cjs debt-legacy-backup.cjs debt-encrypted-backup.cjs; do
+            node --check "$f"
+            cp "$f" _pages_cln/
+          done
+          cp icons/icon-192.png icons/icon-512.png _pages_cln/icons/
+          touch _pages_cln/.nojekyll
+          git rev-parse HEAD > _pages_cln/cln-version.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages_cln
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: build
+    steps:
+      - name: Publicar CL Nexus v43
+        id: deployment
+        uses: actions/deploy-pages@v4
