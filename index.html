@@ -1399,6 +1399,19 @@ function clnHistoricalPaymentsV38(host,key,active){
  };
 }
 
+
+const CLN_ACTIVE_ROUTES_V42=Object.freeze([["ANEXO DE MORA","Anexo de Mora"],["MORA DOMINGO","Mora Domingo"],["COMERCIAL","Comercial"],["APOPA 2","Apopa 2"],["NEJAPA","Nejapa"],["LAS DELICIAS","Las Delicias"],["AYUTUXTE","Ayutuxte"],["AGUILARES","Aguilares"],["S.SALVADOR","San Salvador"],["SAN MARTIN","San Martín"],["SOYAPANGO","Soyapango"],["QUEZALTE","Quezalte"],["SANTO TOMAS","Santo Tomás"],["HUIZUCAR","Huizúcar"]]);
+const CLN_ARCHIVED_SHEETS_V42=Object.freeze(["CANCELAD","DEVOLUCION","DEPURADA","DESCUENTOS ","COJUTE ","CHALATE","SAN VICENTE","LA PALMA","MORA","ANTIGUO","TIKAL","STA TECLA ","SAN VICENTE 2","CABAÑITAS","TIKALV.DEL SOL (2)","TIKALV.DEL SOL","RUTA EN MORA","TECLA","TECLA 1 y 2","TARJETAS SOBRANTES ","LAS FLORES -C.DELGADO","CTAS PERDIDAS","DESC FELICIANO","APOPA","V. VERDE","CIUDAD DELGADO","TICKAL","V. DEL SOL","CAYALA","TRONCAL","AP PTE","X SAN RA","CUSCA"]);
+function clnRouteKeyV42(value){const v=String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toUpperCase();return ["SAN SALVADOR","S. SALVADOR"].includes(v)?"S.SALVADOR":v;}
+function clnRouteInfoV42(value){const m=CLN_ACTIVE_ROUTES_V42.find(x=>x[0]===clnRouteKeyV42(value));return {active:!!m,label:m?m[1]:String(value??"Sin ruta").trim()||"Sin ruta"};}
+function clnFillActiveRoutesV42(select){select.replaceChildren();const blank=document.createElement("option");blank.value="";blank.textContent="Selecciona una ruta activa";select.append(blank);for(const [v,label] of CLN_ACTIVE_ROUTES_V42){const o=document.createElement("option");o.value=v;o.textContent=label;select.append(o);}}
+function clnGroupRoutesV42(select,routes,blankLabel="Todas las rutas (buscar en ambas secciones)"){
+ const selected=select.value;select.replaceChildren();const blank=document.createElement("option");blank.value="";blank.textContent=blankLabel;select.append(blank);
+ const unique=[...new Set(routes.map(String))];
+ for(const active of [true,false]){const group=document.createElement("optgroup");group.label=active?"Rutas principales y activas":"Rutas antiguas y archivos históricos";for(const value of unique.filter(x=>clnRouteInfoV42(x).active===active)){const o=document.createElement("option");o.value=value;o.textContent=clnRouteInfoV42(value).label;group.append(o);}select.append(group);}
+ select.value=selected;
+}
+
 function clnOpenSettlementsV39(panel,active){
  const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!=null)n.textContent=String(t);if(cls)n.className=cls;return n;};
  const btn=(t,type="button")=>{const n=el("button",t,"g2");n.type=type;return n;};
@@ -1407,8 +1420,8 @@ function clnOpenSettlementsV39(panel,active){
  const cents=v=>/^\d{1,12}(\.\d{1,2})?$/.test(v)&&Number.isSafeInteger(Math.round(Number(v)*100))?Math.round(Number(v)*100):null;
  const todayParts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/El_Salvador",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
  let today=["year","month","day"].map(k=>todayParts.find(x=>x.type===k).value).join("-");
- const form=el("form",null,"cln-adm-filters"),date=addField(form,"Fecha","input","date"),worker=addField(form,"Cobrador","select"),route=addField(form,"Nombre de la ruta"),datalist=el("datalist"),gross=addField(form,"Total cobrado ($)","input","number"),received=addField(form,"Efectivo entregado ($)","input","number");
- date.required=worker.required=route.required=gross.required=received.required=true;date.value=today;date.max=today;date.min="2000-01-01";route.maxLength=100;route.autocomplete="off";datalist.id="clnSettlementRoutesV39";route.setAttribute("list",datalist.id);form.append(datalist);
+ const form=el("form",null,"cln-adm-filters"),date=addField(form,"Fecha","input","date"),worker=addField(form,"Cobrador","select"),route=addField(form,"Nombre de la ruta","select"),datalist=el("datalist"),gross=addField(form,"Total cobrado ($)","input","number"),received=addField(form,"Efectivo entregado ($)","input","number");
+ date.required=worker.required=route.required=gross.required=received.required=true;date.value=today;date.max=today;date.min="2000-01-01";clnFillActiveRoutesV42(route);
  for(const input of [gross,received]){input.min="0";input.max="999999999999.99";input.step="0.01";}
  const expenseBox=el("div"),addExpense=btn("Agregar gasto"),calculation=el("p"),note=addField(form,"Observaciones / explicación de diferencias","textarea");note.maxLength=500;
  const save=btn("Guardar liquidación","submit"),status=el("p");status.setAttribute("role","status");calculation.setAttribute("aria-live","polite");
@@ -1450,7 +1463,7 @@ function clnOpenSettlementsV39(panel,active){
    const {data,error}=await SB.rpc("cln_consultar_liquidaciones_v39",{p_desde:from.value,p_hasta:to.value,p_pagina:page});if(!live())return;
    if(error||!data?.resumen||!Array.isArray(data.filas)||!Array.isArray(data.cobradores)||!Array.isArray(data.rutas))throw Error(error?.message||"Respuesta inválida");
    if(!ready){today=data.hoy;date.max=today;const blank=el("option","Selecciona cobrador");blank.value="";worker.replaceChildren(blank);for(const w of data.cobradores){const o=el("option",w.nombre);o.value=w.id;worker.append(o);}ready=true;}
-   datalist.replaceChildren(...data.rutas.map(r=>{const o=el("option");o.value=r;return o;}));more=!!data.hay_mas;pageLabel.textContent="Página "+(page+1);showRows(data);historyStatus.textContent=data.total+" registros encontrados.";
+   more=!!data.hay_mas;pageLabel.textContent="Página "+(page+1);showRows(data);historyStatus.textContent=data.total+" registros encontrados.";
   }catch(e){if(live()){historyStatus.textContent="No se pudo consultar: "+String(e.message||e);more=false;}}finally{loading=false;if(live())controls();}
  }
  form.onsubmit=async e=>{e.preventDefault();if(!live()||busy||loading||!ready)return;
@@ -1600,7 +1613,7 @@ function clnOpenPreparedPortfolio(panel,active){
    const {data,error}=await SB.rpc("cln_cartera_apertura_v35",{p_ruta:filters.ruta,p_busqueda:filters.busqueda,p_pagina:page});
    if(!live())return;
    if(error||!data||data.solo_lectura!==true||!Array.isArray(data.filas)||data.filas.length>50||!Array.isArray(data.rutas)||!Number.isInteger(data.total)||data.total<0||typeof data.hay_mas!=="boolean"||!data.resumen)throw Error("Consulta no disponible");
-   route.replaceChildren(option("","Todas las rutas"),...data.rutas.map(r=>option(String(r),String(r))));route.value=filters.ruta;
+   clnGroupRoutesV42(route,data.rutas);route.value=filters.ruta;
    for(const [k,v] of [["Cuentas",data.total],["Saldo histórico",fmt(data.resumen.saldo_historico)],["Pendientes",data.resumen.pendientes],["Activas",data.resumen.activas],["Liquidadas",data.resumen.liquidadas],["Saldo operativo",fmt(data.resumen.saldo_operativo)]]){const n=el("div");n.append(el("span",k+" "),el("strong",String(v??"—")));summary.append(n);}
    if(!data.filas.length)list.append(el("p","No hay cuentas para esta búsqueda."));
    else{
@@ -1618,7 +1631,7 @@ function clnOpenPreparedPortfolio(panel,active){
  controls();void load();
 }
 
-function clnOpenHistoricalRoutes(panel,active){
+function clnOpenHistoricalRoutes(panel,active,initialQuery=""){
  const heading=document.createElement("h4");heading.textContent="Tarjetas históricas de rutas";
  const note=document.createElement("p");note.textContent="Solo consulta. El saldo anotado en Excel no es un saldo vigente confirmado. No se permite registrar abonos sobre estas tarjetas hasta conciliar su identidad y estado.";
  const form=document.createElement("form");form.className="cln-adm-filters";
@@ -1626,7 +1639,7 @@ function clnOpenHistoricalRoutes(panel,active){
  const labels={"":"Todos los estados",candidata_consistente:"Coincidencia consistente · pendiente de confirmar",articulo_o_precio_revisar:"Artículo o precio por revisar",solo_nombre:"Solo coincide el nombre",sin_coincidencia:"Sin coincidencia",fecha_o_saldo_revisar:"Fecha o saldo por revisar",multiples_coincidencias:"Coincidencias múltiples",venta_repetida:"Venta repetida"};
  function addSelect(select,values){for(const [value,label] of values){const opt=document.createElement("option");opt.value=value;opt.textContent=label;select.append(opt);}}
  addSelect(route,[["","Todas las rutas"]]);addSelect(state,Object.entries(labels));
- query.type="search";query.maxLength=200;query.placeholder="Nombre, artículo o vendedor";
+ query.type="search";query.maxLength=200;query.placeholder="Nombre, artículo o vendedor";query.value=initialQuery;
  for(const [label,control] of [["Ruta",route],["Buscar",query],["Conciliación",state]]){const wrap=document.createElement("label");wrap.textContent=label;wrap.append(control);form.append(wrap);}
  const submit=document.createElement("button");submit.type="submit";submit.className="g2";submit.textContent="Buscar";form.append(submit);
  const msg=document.createElement("p");msg.setAttribute("role","status");
@@ -1636,14 +1649,14 @@ function clnOpenHistoricalRoutes(panel,active){
  for(const b of [prev,next]){b.type="button";b.className="g2";b.disabled=true;}
  prev.textContent="Anterior";next.textContent="Siguiente";pager.append(prev,pageLabel,next);
  const card=document.createElement('section');card.className='cln-adm-detail';card.hidden=true;panel.replaceChildren(heading,note,form,msg,card,list,pager);
- let cardSeq=0;let page=0,busy=false,more=false,initialized=false,filters={ruta:"",busqueda:"",estado:""};
+ let cardSeq=0;let page=0,busy=false,more=false,initialized=false,filters={ruta:"",busqueda:initialQuery,estado:""};
  async function openCard(row){
  const seq=++cardSeq;card.hidden=false;card.replaceChildren();list.hidden=true;form.hidden=true;pager.hidden=true;
  const back=document.createElement("button");back.type="button";back.className="g2";back.textContent="Volver a las tarjetas";back.onclick=()=>{cardSeq++;card.hidden=true;card.replaceChildren();list.hidden=false;form.hidden=false;pager.hidden=false;};
  const h=document.createElement("h4");h.textContent="Tarjeta histórica · "+row.cliente;const p=document.createElement("p");p.textContent="Cargando detalle original…";card.append(back,h,p);card.scrollIntoView({block:"start",behavior:"smooth"});
  try{const {data,error}=await SB.rpc("cln_consultar_tarjeta_excel",{p_ruta:row.ruta,p_fila:row.fila,p_columna:row.columna});
  if(!active()||seq!==cardSeq)return;if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta inválida");
- p.textContent="RUTA: "+data.ruta+" · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
+ p.textContent="RUTA: "+clnRouteInfoV42(data.ruta).label+" ("+(clnRouteInfoV42(data.ruta).active?"Activa":"Archivo histórico")+") · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
  const note=document.createElement("p");note.textContent="Consulta del Excel: hasta 26 filas identificadas de esta tarjeta. Los abonos y restas son anotaciones históricas, no saldos vigentes.";
  const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();for(const label of ["FECHA","ABONO","RESTA","COBRADOR"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
  const date=value=>{const t=String(value??"").trim();if(/^\d{5}(?:\.0+)?$/.test(t)){const n=Number(t);if(n>=30000&&n<=80000)return new Date(Date.UTC(1899,11,30)+n*86400000).toISOString().slice(0,10);}return t;};
@@ -1656,13 +1669,18 @@ function clnOpenHistoricalRoutes(panel,active){
    const {data,error}=await SB.rpc("cln_consultar_rutas_historicas",{p_ruta:filters.ruta,p_busqueda:filters.busqueda,p_estado:filters.estado,p_pagina:page});
    if(!active())return;
    if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta no válida");
-   if(!initialized){addSelect(route,(data.rutas||[]).map(x=>[x,x]));initialized=true;}
+   if(!initialized){clnGroupRoutesV42(route,data.rutas||[]);initialized=true;}
    const columns=[["ruta","Ruta"],["cliente","Cliente"],["articulo","Artículo"],["vendedor","Vendedor"],["valor_original","Valor Excel"],["saldo_anotado","Saldo anotado"],["fecha_ultimo_abono","Último abono anotado"],["fecha_venta_candidata","Fecha de venta candidata"],["estado","Conciliación"]];
-   const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();
-   for(const [,label] of columns){const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th);}
-   const action=document.createElement("th");action.textContent="Tarjeta";head.append(action);
- const body=table.createTBody();for(const row of data.filas){const tr=body.insertRow();for(const [key] of columns){const cell=tr.insertCell();cell.textContent=key==="estado"?(labels[row[key]]||"Pendiente de revisar"):String(row[key]??"");}const btn=document.createElement("button");btn.type="button";btn.className="g2";btn.textContent="Ver tarjeta";btn.onclick=()=>void openCard(row);tr.insertCell().append(btn);}
-   list.replaceChildren(table);more=!!data.hay_mas;msg.textContent=String(data.total)+" tarjetas encontradas";pageLabel.textContent="Página "+(page+1);
+   list.replaceChildren();
+   for(const activeGroup of [true,false]){
+    const groupRows=data.filas.filter(row=>clnRouteInfoV42(row.ruta).active===activeGroup);
+    if(!groupRows.length)continue;
+    const heading=document.createElement("h5");heading.textContent=activeGroup?"Rutas principales y activas":"Rutas antiguas y archivos históricos";list.append(heading);
+    const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();
+    for(const [,label] of columns){const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th);}
+    const action=document.createElement("th");action.textContent="Tarjeta";head.append(action);
+    const body=table.createTBody();for(const row of groupRows){const tr=body.insertRow();for(const [key] of columns){const cell=tr.insertCell();cell.textContent=key==="estado"?(labels[row[key]]||"Pendiente de revisar"):key==="ruta"?clnRouteInfoV42(row.ruta).label:String(row[key]??"");}const btn=document.createElement("button");btn.type="button";btn.className="g2";btn.textContent="Ver tarjeta";btn.onclick=()=>void openCard(row);tr.insertCell().append(btn);}list.append(table);
+   }if(!data.filas.length){const empty=document.createElement("p");empty.textContent="No hay tarjetas indexadas para esta búsqueda. Algunas hojas del Excel aún requieren importación.";list.append(empty);}more=!!data.hay_mas;msg.textContent=String(data.total)+" tarjetas encontradas";pageLabel.textContent="Página "+(page+1);
   }catch(e){if(active()){list.replaceChildren();msg.textContent="No se pudo consultar: "+String(e.message||e);more=false;}}
   finally{busy=false;if(active()){submit.disabled=false;prev.disabled=page===0;next.disabled=!more;}}
  }
@@ -1974,11 +1992,20 @@ function clnOpenAdministrativeProjection(id,token,status){
  payrollSearch.oninput=filterPayroll;
  const active=()=>token===nexusViewEpoch&&!moduleHub.hidden&&!!SB_UID&&!!SB_WID;
  const money=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
+ let showHistoricalSearch=()=>{};
  if(kind==="rutas"){
+  const directory=document.createElement("section");directory.className="cln-adm-detail";
+  const title=document.createElement("h4");title.textContent="Rutas principales y activas";directory.append(title);
+  const activeList=document.createElement("p");activeList.textContent=CLN_ACTIVE_ROUTES_V42.map(x=>x[1]).join(" · ");directory.append(activeList);
+  const archive=document.createElement("details"),label=document.createElement("summary");label.textContent="Rutas antiguas y archivos históricos";archive.append(label);
+  const names=document.createElement("p");names.textContent=CLN_ARCHIVED_SHEETS_V42.map(x=>x.trim()).join(" · ");archive.append(names);directory.append(archive);
+  const warning=document.createElement("p");warning.textContent="Directorio del Excel recibido. Las tarjetas de algunas hojas todavía no están importadas. El archivo histórico es de consulta.";directory.append(warning);
+  clnHubDetail.append(directory);
   const historicButton=document.createElement("button");historicButton.type="button";historicButton.className="g2";historicButton.textContent="Consultar tarjetas históricas";
   const historicPanel=document.createElement("section");historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");
   clnHubDetail.append(historicButton,historicPanel);
   historicButton.onclick=()=>{if(!active())return;historicPanel.hidden=!historicPanel.hidden;historicButton.setAttribute("aria-expanded",String(!historicPanel.hidden));historicButton.textContent=historicPanel.hidden?"Consultar tarjetas históricas":"Ocultar tarjetas históricas";if(!historicPanel.hidden&&!historicPanel.hasChildNodes())clnOpenHistoricalRoutes(historicPanel,active);};
+  showHistoricalSearch=term=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicButton.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();if(/^[\d\s-]+$/.test(term)){const n=document.createElement("p");n.textContent="La búsqueda por DUI en tarjetas históricas aún no está habilitada. Busca por nombre para consultar el archivo.";historicPanel.append(n);}else clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,term);};
   const portfolioButton=document.createElement("button");portfolioButton.type="button";portfolioButton.className="g2";portfolioButton.textContent="Consultar cartera preparada";portfolioButton.setAttribute("aria-expanded","false");
   let portfolioPanel=null;
   clnHubDetail.append(portfolioButton);
@@ -2099,7 +2126,7 @@ function clnOpenAdministrativeProjection(id,token,status){
   }catch(e){if(active()){list.replaceChildren();status.textContent="No se pudo consultar: "+String(e.message||e);more=false;}}
   finally{busy=false;if(active()){refresh.disabled=false;prev.disabled=page===0;next.disabled=!more;}}
  }
- form.onsubmit=e=>{e.preventDefault();if(busy)return;if(from.value>to.value||(Date.parse(to.value)-Date.parse(from.value))/86400000>366){status.textContent="Elegí un período válido de hasta 366 días.";return;}if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cambiar el período.";return;}selection++;detailPanel.replaceChildren();activeRange={from:from.value,to:to.value};routeTerm=kind==="rutas"?routeSearch.value.trim():"";page=0;void load();};
+ form.onsubmit=e=>{e.preventDefault();if(busy)return;if(from.value>to.value||(Date.parse(to.value)-Date.parse(from.value))/86400000>366){status.textContent="Elegí un período válido de hasta 366 días.";return;}if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cambiar el período.";return;}selection++;detailPanel.replaceChildren();activeRange={from:from.value,to:to.value};routeTerm=kind==="rutas"?routeSearch.value.trim():"";if(kind==="rutas"&&routeTerm)showHistoricalSearch(routeTerm);page=0;void load();};
  prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};
  next.onclick=()=>{if(!busy&&more){page++;void load();}};
  void load();
@@ -3149,7 +3176,7 @@ async function openIndependentModule(id){
    const installment=field("Cuota","number");installment.min="0";installment.step="0.01";
    const initialBalance=field("Saldo inicial","number");initialBalance.min="0";initialBalance.step="0.01";
    const planDate=field("Fecha inicial del plan","date");
-   const route=field("Ruta");
+   const route=choose("Ruta",[]);clnFillActiveRoutesV42(route);route.required=modality.value==="credito";modality.addEventListener("change",()=>{route.required=modality.value==="credito";});
    const collectionDay=field("Día de cobro");
    const alternate=field("Receptor alterno");
    const commission=field("Comisión estimada (9 % + baterías; productividad al confirmar)","number",true);commission.min="0";commission.step="0.01";commission.value="0";commission.readOnly=true;
@@ -3211,6 +3238,7 @@ async function openIndependentModule(id){
     }
     const locationsByItem=Object.create(null);
     for(const line of contractLines){const id=line.item.value,location=Number(line.location.value);if(![1,2].includes(location)){status.textContent="Elegí Oficina o Bodega para cada artículo.";line.location.focus();return;}if(locationsByItem[id]&&locationsByItem[id]!==location){status.textContent="Por ahora las líneas del mismo artículo deben salir de una misma ubicación.";return;}locationsByItem[id]=location;}
+    if(modality.value==="credito"&&!clnRouteInfoV42(route.value).active){status.textContent="Seleccioná una de las 14 rutas activas para la venta a crédito.";return;}
     if(!date.value){
      status.textContent="Falta la fecha del contrato.";return;
     }
