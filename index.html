@@ -10,6 +10,10 @@
 .authCard{width:min(420px,100%);background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:22px;box-shadow:var(--sh)}
 .authCard h2{margin:0 0 6px}.authCard p{color:var(--mut);margin:0 0 16px}.authCard input{width:100%;background:var(--in);border:1px solid var(--bd);border-radius:10px;padding:11px;margin:5px 0}.authCard .b{width:100%;margin-top:10px}.authErr{color:var(--red);min-height:20px;margin-top:8px;font-size:13px}
 #logoutBtn{display:none}
+
+.cln-route-actions-v45{display:grid;gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid rgba(127,150,180,.24);width:100%;min-width:0}
+.cln-route-actions-v45>.cln-route-action-v45{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:52px;padding:12px 16px;text-align:left;border-radius:18px;box-sizing:border-box}
+.cln-route-action-v45>svg{flex:none}.cln-route-action-v45>span{min-width:0;overflow-wrap:break-word}.cln-route-actions-v45>section{min-width:0;max-width:100%}.cln-route-actions-v45>[hidden]{display:none!important}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#0b1f3a">
@@ -2104,41 +2108,28 @@ function clnOpenAdministrativeProjection(id,token,status){
  const money=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
  let showHistoricalSearch=()=>{};
  if(kind==="rutas"){
-  const directory=document.createElement("section");directory.className="cln-adm-detail";
-  const title=document.createElement("h4");title.textContent="Rutas principales y activas";directory.append(title);
-  const activeList=document.createElement("p");activeList.textContent=CLN_ACTIVE_ROUTES_V42.map(x=>x[1]).join(" · ");directory.append(activeList);
-  const archive=document.createElement("details"),label=document.createElement("summary");label.textContent="Rutas antiguas y archivos históricos";archive.append(label);
-  const names=document.createElement("p");names.textContent=CLN_ARCHIVED_SHEETS_V42.map(x=>x.trim()).join(" · ");archive.append(names);directory.append(archive);
-  const warning=document.createElement("p");warning.textContent="Archivo de tarjetas: las rutas activas admiten cobros después de confirmar el saldo de apertura. Las antiguas y canceladas son de consulta.";directory.append(warning);
-  const importDetails=document.createElement("details"),importTitle=document.createElement("summary"),importPanel=document.createElement("section");
-  importTitle.textContent="Importar archivo completo de tarjetas";importDetails.append(importTitle,importPanel);directory.append(importDetails);
-  importDetails.addEventListener("toggle",()=>{if(importDetails.open&&!importPanel.hasChildNodes())clnImportArchiveV43(importPanel,()=>active()&&importPanel.isConnected,()=>{warning.textContent="Archivo completo incorporado. Las tarjetas de rutas activas admiten cobros después de confirmar su saldo.";if(!historicPanel.hidden)clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden);});});
-  clnHubDetail.append(directory);
+  const routeActions=document.createElement("div");routeActions.className="cln-route-actions-v45";clnHubDetail.append(routeActions);
+  const addRouteAction=(button,iconPath)=>{
+   button.classList.add("cln-route-action-v45");
+   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("width","22");svg.setAttribute("height","22");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.7");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");svg.setAttribute("aria-hidden","true");
+   const path=document.createElementNS("http://www.w3.org/2000/svg","path");path.setAttribute("d",iconPath);svg.append(path);
+   const label=document.createElement("span");label.textContent=button.textContent;button.replaceChildren(svg,label);routeActions.append(button);return label;
+  };
   const historicButton=document.createElement("button");historicButton.type="button";historicButton.className="g2";historicButton.textContent="Consultar tarjetas históricas";
   const historicPanel=document.createElement("section");historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");
-  clnHubDetail.append(historicButton,historicPanel);
-  historicButton.onclick=()=>{if(!active())return;historicPanel.hidden=!historicPanel.hidden;historicButton.setAttribute("aria-expanded",String(!historicPanel.hidden));historicButton.textContent=historicPanel.hidden?"Consultar tarjetas históricas":"Ocultar tarjetas históricas";if(!historicPanel.hidden&&!historicPanel.hasChildNodes())clnOpenHistoricalRoutes(historicPanel,active);};
-  showHistoricalSearch=term=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicButton.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();if(/^[\d\s-]+$/.test(term)){const n=document.createElement("p");n.textContent="La búsqueda por DUI en tarjetas históricas aún no está habilitada. Busca por nombre para consultar el archivo.";historicPanel.append(n);}else clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,term);};
-  const portfolioButton=document.createElement("button");portfolioButton.type="button";portfolioButton.className="g2";portfolioButton.textContent="Consultar cartera anterior";portfolioButton.setAttribute("aria-expanded","false");
-  let portfolioPanel=null;
-  clnHubDetail.append(portfolioButton);
-  portfolioButton.onclick=()=>{
-   if(!active())return;
-   if(portfolioPanel){portfolioPanel.remove();portfolioPanel=null;portfolioButton.setAttribute("aria-expanded","false");portfolioButton.textContent="Consultar cartera anterior";return;}
-   const opened=document.createElement("section");opened.className="cln-adm-detail";portfolioPanel=opened;portfolioButton.after(opened);
-   portfolioButton.setAttribute("aria-expanded","true");portfolioButton.textContent="Ocultar cartera anterior";
-   clnOpenPreparedPortfolio(opened,()=>active()&&portfolioPanel===opened);
-  };
+  const historicLabel=addRouteAction(historicButton,"M3 5h18v14H3z M3 10h18 M7 15h3");routeActions.append(historicPanel);
+  historicButton.onclick=()=>{if(!active())return;historicPanel.hidden=!historicPanel.hidden;historicButton.setAttribute("aria-expanded",String(!historicPanel.hidden));historicLabel.textContent=historicPanel.hidden?"Consultar tarjetas históricas":"Ocultar tarjetas históricas";if(!historicPanel.hidden&&!historicPanel.hasChildNodes())clnOpenHistoricalRoutes(historicPanel,active);};
+  showHistoricalSearch=term=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicLabel.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();if(/^[\d\s-]+$/.test(term)){const n=document.createElement("p");n.textContent="La búsqueda por DUI en tarjetas históricas aún no está habilitada. Busca por nombre para consultar el archivo.";historicPanel.append(n);}else clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,term);};
   const reportButton=document.createElement("button");reportButton.type="button";reportButton.className="g2";reportButton.textContent="Reporte de cobros";reportButton.setAttribute("aria-expanded","false");
-  let reportPanel=null;clnHubDetail.append(reportButton);
-  reportButton.onclick=()=>{if(!active())return;if(reportPanel){reportPanel.remove();reportPanel=null;reportButton.setAttribute("aria-expanded","false");reportButton.textContent="Reporte de cobros";return;}
-   const section=document.createElement("section");section.className="cln-adm-detail";reportPanel=section;reportButton.after(section);reportButton.setAttribute("aria-expanded","true");reportButton.textContent="Ocultar reporte de cobros";
+  let reportPanel=null;const reportLabel=addRouteAction(reportButton,"M3 20h18 M5 20V12h4v8 M10 20V8h4v12 M15 20V4h4v16");
+  reportButton.onclick=()=>{if(!active())return;if(reportPanel){reportPanel.remove();reportPanel=null;reportButton.setAttribute("aria-expanded","false");reportLabel.textContent="Reporte de cobros";return;}
+   const section=document.createElement("section");section.className="cln-adm-detail";reportPanel=section;reportButton.after(section);reportButton.setAttribute("aria-expanded","true");reportLabel.textContent="Ocultar reporte de cobros";
    clnOpenCollectionsReportV38(section,()=>active()&&reportPanel===section);
   };
   const settlementButton=document.createElement("button");settlementButton.type="button";settlementButton.className="g2";settlementButton.textContent="Liquidación diaria de rutas";settlementButton.setAttribute("aria-expanded","false");
-  let settlementPanel=null;clnHubDetail.append(settlementButton);
-  settlementButton.onclick=()=>{if(!active())return;if(settlementPanel){if(!confirm("¿Cerrar liquidación? Comprueba que hayas guardado los datos ingresados."))return;settlementPanel.remove();settlementPanel=null;settlementButton.setAttribute("aria-expanded","false");settlementButton.textContent="Liquidación diaria de rutas";return;}
-   const section=document.createElement("section");section.className="cln-adm-detail";settlementPanel=section;settlementButton.after(section);settlementButton.setAttribute("aria-expanded","true");settlementButton.textContent="Cerrar liquidación de rutas";clnOpenSettlementsV39(section,()=>active()&&settlementPanel===section);
+  let settlementPanel=null;const settlementLabel=addRouteAction(settlementButton,"M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18");
+  settlementButton.onclick=()=>{if(!active())return;if(settlementPanel){if(!confirm("¿Cerrar liquidación? Comprueba que hayas guardado los datos ingresados."))return;settlementPanel.remove();settlementPanel=null;settlementButton.setAttribute("aria-expanded","false");settlementLabel.textContent="Liquidación diaria de rutas";return;}
+   const section=document.createElement("section");section.className="cln-adm-detail";settlementPanel=section;settlementButton.after(section);settlementButton.setAttribute("aria-expanded","true");settlementLabel.textContent="Cerrar liquidación de rutas";clnOpenSettlementsV39(section,()=>active()&&settlementPanel===section);
   };
 
  }
