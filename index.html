@@ -1545,6 +1545,8 @@ function clnOpenPortfolioAccountV37(panel,row,active,onBack){
   body.append(el("p","Saldo de apertura confirmado: "+fmt(d.saldo_confirmado)+" · Saldo operativo: "+fmt(d.saldo_operativo)));
   body.append(el("p","Vendedor histórico: "+(d.vendedor||"—")));const history=el("section",null,"cln-adm-detail");body.append(history);clnHistoricalPaymentsV38(history,key,live);
   if(d.estado==="pendiente_confirmacion"){
+   body.append(el("p","Esta copia anterior no admite nuevas aperturas. Abre la tarjeta del archivo actualizado en Rutas."));
+   return;
    const form=el("form",null,"cln-adm-filters");
    const amount=field(form,"Saldo real al corte ($)","input","number");amount.min="0";amount.max=String(d.valor_original);amount.step="0.01";amount.required=true;
    const cut=field(form,"Fecha de corte","input","date");cut.min=d.ultimo_pago_historico;cut.max=d.hoy;cut.required=true;
@@ -1600,7 +1602,7 @@ function clnOpenPreparedPortfolio(panel,active){
  for(const [name,control] of [["Ruta",route],["Buscar",query]]){const label=el("label",name);label.append(control);form.append(label);}form.append(submit,refresh);
  const summary=el("div",null,"cln-adm-pager"),status=el("p"),list=el("div",null,"cln-adm-table-wrap"),pager=el("div",null,"cln-adm-pager"),prev=btn("Anterior"),next=btn("Siguiente"),pageLabel=el("span");
  status.setAttribute("role","status");status.setAttribute("aria-live","polite");pager.append(prev,pageLabel,next);
- panel.replaceChildren(el("h4","Cartera histórica preparada"),el("p","Consulta administrativa. Confirma el saldo real de cada cuenta antes de registrar cobros. El saldo histórico no es saldo vigente."),form,summary,status,list,pager);
+ panel.replaceChildren(el("h4","Cartera histórica preparada"),el("p","Copia anterior de consulta. Para confirmar saldos y cobrar, abre la tarjeta de la importación v43 en Consultar tarjetas históricas."),form,summary,status,list,pager);
  let page=0,busy=false,more=false,filters={ruta:"",busqueda:""};
  const live=()=>active()&&panel.isConnected&&!panel.hidden;
  const controls=()=>{submit.disabled=refresh.disabled=route.disabled=query.disabled=busy;prev.disabled=busy||page===0;next.disabled=busy||!more;};
@@ -1663,9 +1665,81 @@ function clnImportArchiveV43(panel,active,onComplete){
  };
 }
 
+function clnOpenArchivePaymentsV44(panel,row,active,onBack){
+ const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!=null)n.textContent=t;if(cls)n.className=cls;return n;};
+ const button=(label,type="button")=>{const b=el("button",label,"g2");b.type=type;return b;};
+ const fmt=v=>v==null?"—":new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v));
+ const key={p_ruta:row.ruta,p_fila:row.fila,p_col:row.columna};
+ const back=button("Cerrar sección de cobros"),heading=el("h4","Saldo y abonos de la tarjeta"),status=el("p"),body=el("div");
+ status.setAttribute("role","status");panel.replaceChildren(back,heading,status,body);
+ let busy=false,alive=true,historyPage=0,detail=null,pending=null;
+ const live=()=>alive&&active()&&panel.isConnected;
+ back.onclick=()=>{if(busy)return;if(pending&&!confirm("Hay una operación sin respuesta confirmada. Antes de intentar otro cobro, revisa el historial de esta cuenta. ¿Volver?"))return;alive=false;onBack();};
+ const field=(form,label,tag="input",type)=>{const wrap=el("label",label),input=el(tag);if(type)input.type=type;wrap.append(input);form.append(wrap);return input;};
+ const validMoney=s=>/^\d{1,12}(\.\d{1,2})?$/.test(s)&&Number.isFinite(Number(s));
+ async function load(page=0){
+  if(!live()||busy)return;busy=true;back.disabled=true;status.textContent="Consultando cuenta…";body.replaceChildren();
+  try{
+   const {data,error}=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:page});
+   if(!live())return;if(error||!data||!Array.isArray(data.filas)||!Array.isArray(data.cobradores))throw Error(error?.message||"Respuesta inválida");
+   detail=data;historyPage=page;draw();status.textContent="";
+  }catch(e){if(live())status.textContent="No se pudo consultar. "+String(e.message||e);}
+  finally{busy=false;if(live())back.disabled=false;}
+ }
+ function draw(){
+  const d=detail;body.replaceChildren();
+  heading.textContent="Saldo y abonos · "+row.cliente;
+  body.append(el("p","Ruta: "+row.ruta+" · Valor original: "+fmt(d.valor_original)+" · Saldo histórico: "+fmt(d.saldo_historico)));
+  body.append(el("p","Saldo de apertura confirmado: "+fmt(d.saldo_confirmado)+" · Saldo operativo: "+fmt(d.saldo_operativo)));
+  body.append(el("p","Los abonos del Excel se conservan abajo, separados de los cobros nuevos."));
+  if(d.estado==="pendiente_confirmacion"){
+   const form=el("form",null,"cln-adm-filters");
+   const amount=field(form,"Saldo real al corte ($)","input","number");amount.min="0";amount.max=/^\d{1,12}(\.\d{1,2})?$/.test(String(d.valor_original??""))&&Number(d.valor_original)>0?String(d.valor_original):"999999999999.99";amount.step="0.01";amount.required=true;
+   const cut=field(form,"Fecha de corte","input","date");cut.min=d.ultimo_pago_historico||"2000-01-01";cut.max=d.hoy;cut.required=true;cut.value=d.hoy;
+   const ref=field(form,"Referencia de verificación");ref.minLength=5;ref.maxLength=500;ref.required=true;
+   const save=button("Confirmar saldo de apertura","submit");form.append(save);
+   body.append(el("p","Confirma el saldo real tras revisar el historial y los pagos hasta la fecha de corte. Para registrar un abono de hoy, el corte debe ser anterior a hoy. No incluyas un abono nuevo en el saldo de apertura y luego lo registres otra vez. La confirmación no puede sobrescribirse."),form);
+   form.onsubmit=async e=>{e.preventDefault();if(busy||!live()||!validMoney(amount.value)||Number(amount.value)>Number(amount.max)||!form.checkValidity())return;
+    const args={...key,p_saldo:amount.value,p_corte:cut.value,p_referencia:ref.value.trim()};
+    if(!confirm("¿Confirmar el saldo real de "+fmt(args.p_saldo)+" al "+args.p_corte+"? Esta acción habilita cobros posteriores al corte y no puede sobrescribirse."))return;
+    busy=true;back.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=true;status.textContent="Confirmando…";
+    try{const {data,error}=await SB.rpc("cln_abrir_v44",args);if(!live())return;if(error||data?.confirmado!==true)throw Error(error?.message||"Respuesta no confirmada");}
+    catch(e){if(live())status.textContent="No se confirmó la respuesta: "+String(e.message||e)+". Vuelve a consultar antes de repetir.";return;}
+    finally{busy=false;if(live())back.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=false;}
+    if(live())await load();
+   };
+  }else if(d.estado==="activa"){
+   body.append(el("p","Fecha de corte: "+d.fecha_corte+". Los abonos deben ser posteriores a esta fecha. Los cobros se integran a planillas con el 10 % de comisión."));
+   if(d.fecha_corte<d.hoy){
+    const form=el("form",null,"cln-adm-filters"),amount=field(form,"Abono ($)","input","number"),date=field(form,"Fecha","input","date"),worker=field(form,"Cobrador","select"),save=button("Registrar abono","submit");
+    amount.min="0.01";amount.step="0.01";amount.max=String(d.saldo_operativo);amount.required=true;date.value=d.hoy;date.max=d.hoy;date.min=new Date(Date.parse(d.fecha_corte+"T12:00:00Z")+86400000).toISOString().slice(0,10);date.required=true;
+    const opt=el("option","Seleccionar cobrador");opt.value="";worker.append(opt);worker.required=true;
+    for(const w of d.cobradores){const o=el("option",w.nombre);o.value=w.id;worker.append(o);}form.append(save);body.append(form);
+    form.onsubmit=async e=>{e.preventDefault();if(!live()||busy)return;
+     if(!pending){if(!validMoney(amount.value)||Number(amount.value)<=0||Number(amount.value)>Number(d.saldo_operativo)||date.value<=d.fecha_corte||date.value>d.hoy||!form.checkValidity())return;
+      if(!confirm("¿Registrar un abono real de "+fmt(amount.value)+" el "+date.value+"? Generará una comisión del 10 %."))return;
+      pending={...key,p_op:crypto.randomUUID(),p_monto:amount.value,p_fecha:date.value,p_cobrador:worker.value};
+     }else if(!confirm("¿Reintentar exactamente el mismo abono? Se conservará su identificador para evitar duplicados."))return;
+     busy=true;back.disabled=save.disabled=amount.disabled=date.disabled=worker.disabled=true;status.textContent="Registrando abono…";
+     try{const {data,error}=await SB.rpc("cln_cobrar_v44",pending);if(!live())return;if(error||data?.registrado!==true)throw Error(error?.message||"Respuesta no confirmada");pending=null;}
+     catch(e){if(live()){status.textContent="Operación no confirmada: "+String(e.message||e)+". Reintenta el mismo envío o verifica el historial antes de iniciar otro.";save.textContent="Reintentar mismo abono";}return;}
+     finally{busy=false;if(live()){back.disabled=save.disabled=false;if(!pending)amount.disabled=date.disabled=worker.disabled=false;}}
+     if(live())await load();
+    };
+   }else body.append(el("p","No hay una fecha de cobro posterior al corte disponible todavía."));
+  }else body.append(el("p","Cuenta liquidada. No admite nuevos abonos."));
+  body.append(el("h5","Cobros posteriores al corte"));
+  if(d.filas.length){const table=el("table",null,"cln-adm-table"),wrap=el("div",null,"cln-adm-table-wrap"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["Fecha","Cobrador","Abono","Comisión","Saldo después del registro"]){const th=el("th",label);th.scope="col";head.append(th);}
+   for(const p of d.filas){const tr=tb.insertRow();for(const v of [p.fecha,p.cobrador,fmt(p.monto),fmt(p.comision),fmt(p.saldo_resultante)])tr.insertCell().textContent=String(v??"—");}wrap.append(table);body.append(wrap);
+  }else body.append(el("p","Sin cobros posteriores al corte."));
+  const pager=el("div",null,"cln-adm-pager"),prev=button("Anterior"),next=button("Siguiente");prev.disabled=historyPage===0;next.disabled=!d.hay_mas;prev.onclick=()=>{if(!pending)void load(historyPage-1);};next.onclick=()=>{if(!pending)void load(historyPage+1);};pager.append(prev,el("span","Página "+(historyPage+1)),next);body.append(pager);
+ }
+ void load();
+}
+
 function clnOpenHistoricalRoutes(panel,active,initialQuery=""){
  const heading=document.createElement("h4");heading.textContent="Tarjetas históricas de rutas";
- const note=document.createElement("p");note.textContent="Solo consulta. El saldo anotado en Excel no es un saldo vigente confirmado. No se permite registrar abonos sobre estas tarjetas hasta conciliar su identidad y estado.";
+ const note=document.createElement("p");note.textContent="Las tarjetas de rutas activas del archivo nuevo permiten confirmar el saldo y registrar abonos. Las canceladas y las antiguas son de consulta.";
  const form=document.createElement("form");form.className="cln-adm-filters";
  const route=document.createElement("select"), state=document.createElement("select"), query=document.createElement("input");
  const labels={cancelada:"Cancelada · archivo",archivo:"Archivo histórico",historica_activa:"Tarjeta histórica de ruta activa",archivo_anterior:"Copia anterior · revisar identidad","":"Todos los estados",candidata_consistente:"Coincidencia consistente · pendiente de confirmar",articulo_o_precio_revisar:"Artículo o precio por revisar",solo_nombre:"Solo coincide el nombre",sin_coincidencia:"Sin coincidencia",fecha_o_saldo_revisar:"Fecha o saldo por revisar",multiples_coincidencias:"Coincidencias múltiples",venta_repetida:"Venta repetida"};
@@ -1689,6 +1763,10 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery=""){
  try{const {data,error}=await SB.rpc(row.origen==="excel_v43"?"cln_tarjeta_archivo_v43":"cln_consultar_tarjeta_excel",{p_ruta:row.ruta,p_fila:row.fila,p_columna:row.columna});
  if(!active()||seq!==cardSeq)return;if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta inválida");
  p.textContent="RUTA: "+clnRouteInfoV42(data.ruta).label+" ("+(clnRouteInfoV42(data.ruta).active?"Activa":"Archivo histórico")+") · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
+ if(row.origen==="excel_v43"&&row.estado==="historica_activa"&&clnRouteInfoV42(row.ruta).active){
+  const payments=document.createElement("section");payments.className="cln-adm-detail";card.append(payments);
+  clnOpenArchivePaymentsV44(payments,row,()=>active()&&seq===cardSeq&&!card.hidden,()=>payments.remove());
+ }
  const note=document.createElement("p");note.textContent=(row.origen==="excel_v43"?"Tarjeta del archivo recibido. Se muestran las filas identificadas, con sus valores originales.":"Copia anterior: hasta 26 filas identificadas.")+" Los abonos y restas son anotaciones históricas, no saldos vigentes. "+(row.estado==="cancelada"?"CANCELADA. No cobrar.":"");
  const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();for(const label of ["FECHA","ABONO","RESTA","COBRADOR"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
  const date=value=>{const t=String(value??"").trim();if(/^\d{5}(?:\.0+)?$/.test(t)){const n=Number(t);if(n>=30000&&n<=80000)return new Date(Date.UTC(1899,11,30)+n*86400000).toISOString().slice(0,10);}return t;};
@@ -2041,14 +2119,14 @@ function clnOpenAdministrativeProjection(id,token,status){
   clnHubDetail.append(historicButton,historicPanel);
   historicButton.onclick=()=>{if(!active())return;historicPanel.hidden=!historicPanel.hidden;historicButton.setAttribute("aria-expanded",String(!historicPanel.hidden));historicButton.textContent=historicPanel.hidden?"Consultar tarjetas históricas":"Ocultar tarjetas históricas";if(!historicPanel.hidden&&!historicPanel.hasChildNodes())clnOpenHistoricalRoutes(historicPanel,active);};
   showHistoricalSearch=term=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicButton.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();if(/^[\d\s-]+$/.test(term)){const n=document.createElement("p");n.textContent="La búsqueda por DUI en tarjetas históricas aún no está habilitada. Busca por nombre para consultar el archivo.";historicPanel.append(n);}else clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,term);};
-  const portfolioButton=document.createElement("button");portfolioButton.type="button";portfolioButton.className="g2";portfolioButton.textContent="Consultar cartera preparada";portfolioButton.setAttribute("aria-expanded","false");
+  const portfolioButton=document.createElement("button");portfolioButton.type="button";portfolioButton.className="g2";portfolioButton.textContent="Consultar cartera anterior";portfolioButton.setAttribute("aria-expanded","false");
   let portfolioPanel=null;
   clnHubDetail.append(portfolioButton);
   portfolioButton.onclick=()=>{
    if(!active())return;
    if(portfolioPanel){portfolioPanel.remove();portfolioPanel=null;portfolioButton.setAttribute("aria-expanded","false");portfolioButton.textContent="Consultar cartera preparada";return;}
    const opened=document.createElement("section");opened.className="cln-adm-detail";portfolioPanel=opened;portfolioButton.after(opened);
-   portfolioButton.setAttribute("aria-expanded","true");portfolioButton.textContent="Ocultar cartera preparada";
+   portfolioButton.setAttribute("aria-expanded","true");portfolioButton.textContent="Ocultar cartera anterior";
    clnOpenPreparedPortfolio(opened,()=>active()&&portfolioPanel===opened);
   };
   const reportButton=document.createElement("button");reportButton.type="button";reportButton.className="g2";reportButton.textContent="Reporte de cobros";reportButton.setAttribute("aria-expanded","false");
