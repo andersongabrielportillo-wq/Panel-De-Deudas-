@@ -2030,14 +2030,20 @@ function clnOpenAdministrativeProjection(id,token,status){
 
  }
  function draw(rows){
-  const table=document.createElement("table");table.className="cln-adm-table";
-  const head=table.createTHead().insertRow();
-  for(const f of fields){const th=document.createElement("th");th.scope="col";th.textContent=f[1];head.append(th);}
-  if(kind!=="libro"){const th=document.createElement("th");th.scope="col";th.textContent="Acciones";head.append(th);}
-  const body=table.createTBody();
-  for(const row of rows){const tr=body.insertRow();for(const [key,label,format] of fields){const cell=tr.insertCell();const v=row[key];cell.textContent=v==null||v===""?"":format==="money"?money.format(Number(v)):String(v);}if(kind!=="libro"){const cell=tr.insertCell(),b=document.createElement("button");b.type="button";b.className="g2";b.textContent=kind==="rutas"?"Abonos":"Ver planilla";b.onclick=()=>kind==="rutas"?showPayments(row):void showPayroll(row);cell.append(b);}}
-  list.replaceChildren(table);
-  if(!rows.length){const p=document.createElement("p");p.className="cln-empty";p.textContent=kind==="planillas"?"No se encontraron personas con ese nombre.":"Sin registros en el período seleccionado.";list.append(p);}
+  list.replaceChildren();
+  const groups=kind==="rutas"?[["Cuentas nuevas de rutas principales",rows.filter(x=>clnRouteInfoV42(x.ruta).active)],["Cuentas operativas de rutas antiguas o sin ruta",rows.filter(x=>!clnRouteInfoV42(x.ruta).active)]]:[["",rows]];
+  for(const [label,entries] of groups){
+   if(!entries.length)continue;
+   if(label){const h=document.createElement("h5");h.textContent=label;list.append(h);}
+   const table=document.createElement("table");table.className="cln-adm-table";
+   const head=table.createTHead().insertRow();
+   for(const f of fields){const th=document.createElement("th");th.scope="col";th.textContent=f[1];head.append(th);}
+   if(kind!=="libro"){const th=document.createElement("th");th.scope="col";th.textContent="Acciones";head.append(th);}
+   const body=table.createTBody();
+   for(const row of entries){const tr=body.insertRow();for(const [key,label,format] of fields){const cell=tr.insertCell();const v=row[key];cell.textContent=key==="ruta"&&kind==="rutas"?clnRouteInfoV42(v).label:v==null||v===""?"":format==="money"?money.format(Number(v)):String(v);}if(kind!=="libro"){const cell=tr.insertCell(),b=document.createElement("button");b.type="button";b.className="g2";b.textContent=kind==="rutas"?"Abonos":"Ver planilla";b.onclick=()=>kind==="rutas"?showPayments(row):void showPayroll(row);cell.append(b);}}
+   list.append(table);
+  }
+  if(!rows.length){const p=document.createElement("p");p.className="cln-empty";p.textContent=kind==="planillas"?"No se encontraron personas con ese nombre.":"Sin registros operativos en el período seleccionado.";list.append(p);}
  }
  let selection=0,pendingPayment=null;
  async function showPayroll(row){
