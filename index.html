@@ -14,6 +14,8 @@
 .cln-route-actions-v45{display:grid;gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid rgba(127,150,180,.24);width:100%;min-width:0}
 .cln-route-actions-v45>.cln-route-action-v45{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:52px;padding:12px 16px;text-align:left;border-radius:18px;box-sizing:border-box}
 .cln-route-action-v45>svg{flex:none}.cln-route-action-v45>span{min-width:0;overflow-wrap:break-word}.cln-route-actions-v45>section{min-width:0;max-width:100%}.cln-route-actions-v45>[hidden]{display:none!important}
+
+.cln-contract-reference{display:grid;gap:8px;padding:10px;border:1px solid rgba(127,150,180,.24);border-radius:12px;min-width:0}.cln-contract-reference input{min-width:0;width:100%}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#0b1f3a">
@@ -3211,9 +3213,9 @@ async function openIndependentModule(id){
     }catch(e){if(token===nexusViewEpoch)status.textContent="Confirmación no verificada. Revisá el contrato antes de reintentar. Operación "+pendingContractOp+". "+String(e.message||e)}
     finally{confirmButton.disabled=false}
    };
-   clnHubDetail.append(confirmForm);
+   // La confirmación de nuevos contratos se realiza en el servidor al registrarlos. El formulario antiguo no se muestra.
    const draftForm=document.createElement("form");
-   const draftTitle=document.createElement("h4");draftTitle.textContent="Registrar contrato y venta";
+   const draftTitle=document.createElement("h4");draftTitle.textContent="Registrar contrato";
    draftForm.append(draftTitle);
    const field=(label,type="text",required=false)=>{
     const el=document.createElement("input");el.type=type;el.placeholder=label;el.setAttribute("aria-label",label);el.required=required;el.maxLength=200;draftForm.append(el);return el;
@@ -3225,6 +3227,17 @@ async function openIndependentModule(id){
    const clientDui=field("DUI del cliente (########-#)","text",true);
    clientDui.maxLength=10;clientDui.inputMode="numeric";
    clientDui.pattern="[0-9]{9}|[0-9]{8}-[0-9]";
+   const addressLabel=document.createElement("label");addressLabel.textContent="Dirección del cliente";
+   const contractAddress=document.createElement("textarea");contractAddress.placeholder="Dirección completa indicada en el contrato";contractAddress.maxLength=1000;contractAddress.rows=2;contractAddress.setAttribute("aria-label","Dirección del contrato");addressLabel.append(contractAddress);draftForm.append(addressLabel);
+   const refTitle=document.createElement("h5");refTitle.textContent="Referencias familiares o conocidos";draftForm.append(refTitle);
+   const refInputs=[];
+   for(let n=1;n<=2;n++){
+    const refBox=document.createElement("div");refBox.className="cln-contract-reference";
+    const refLabel=document.createElement("small");refLabel.textContent="Referencia "+n+" (opcional)";refBox.append(refLabel);
+    const refField=(label,max)=>{const input=document.createElement("input");input.type="text";input.placeholder=label;input.maxLength=max;input.setAttribute("aria-label","Referencia "+n+" "+label);refBox.append(input);return input;};
+    const nombre=refField("Nombre completo",200),parentesco=refField("Parentesco o relación",100),telefono=refField("Teléfono",40);telefono.type="tel";
+    refInputs.push({nombre,parentesco,telefono});draftForm.append(refBox);
+   }
    const customerLookup=document.createElement("input");
    customerLookup.type="search";customerLookup.autocomplete="off";
    customerLookup.maxLength=100;customerLookup.placeholder="Buscar cliente existente por nombre o DUI…";
@@ -3233,7 +3246,7 @@ async function openIndependentModule(id){
    const customer=document.createElement("select");
    customer.required=false;customer.setAttribute("aria-label","Cliente existente encontrado");draftForm.append(customer);
    const clientFeedback=document.createElement("small");clientFeedback.className="cln-field-helper";
-   clientFeedback.textContent="Escribí nombre Y DUI. Si el DUI ya está registrado, se reutiliza ese cliente. Si es nuevo, se registra al guardar el borrador.";
+   clientFeedback.textContent="Escribí nombre Y DUI. Si el DUI ya está registrado, se reutiliza ese cliente. Si es nuevo, se registra junto con el contrato.";
    draftForm.append(clientFeedback);
    const sellerTitle=document.createElement("h5");sellerTitle.textContent="Vendedor responsable";draftForm.append(sellerTitle);
    const vendor=field("Nombre del vendedor","text",true);
@@ -3336,7 +3349,7 @@ async function openIndependentModule(id){
    };
    addDetail.onclick=newDetail;newDetail();draftForm.append(addDetail);
    const draftNotes=document.createElement("textarea");draftNotes.placeholder="Observaciones";draftNotes.setAttribute("aria-label","Observaciones de contrato");draftForm.append(draftNotes);
-   const draftButton=document.createElement("button");draftButton.type="submit";draftButton.className="g2";draftButton.textContent="Registrar contrato y actualizar inventario";draftForm.append(draftButton);
+   const draftButton=document.createElement("button");draftButton.type="submit";draftButton.className="g2";draftButton.textContent="Registrar contrato";draftForm.append(draftButton);
 
    // El contrato enlaza IDs verificados: nunca guarda un nombre suelto de vendedor o cliente.
    let integratedPending=null;
@@ -3381,8 +3394,9 @@ async function openIndependentModule(id){
      p_dia_cobro:collectionDay.value.trim(),p_receptor_alterno:alternate.value.trim(),
      p_comision:Number(commission.value),p_prima:Number(deposit.value),
      p_prima_recibida:depositCheckbox.checked,p_detalles:contractDetails,
-     p_observaciones:draftNotes.value.trim()
+     p_observaciones:draftNotes.value.trim(),p_direccion_contrato:contractAddress.value.trim(),p_referencias_contrato:refInputs.map(ref=>({nombre:ref.nombre.value.trim(),parentesco:ref.parentesco.value.trim(),telefono:ref.telefono.value.trim()})).filter(ref=>ref.nombre||ref.parentesco||ref.telefono)
     };
+    if(params.p_direccion_contrato.length>1000||params.p_referencias_contrato.some(ref=>ref.nombre.length<2)){status.textContent="Completá el nombre de cada referencia que ingresaste.";return;}
     const total=contractDetails.reduce((sum,item)=>sum+item.cantidad*item.precio_credito_unitario,0);
     if(!Number.isFinite(total)||total>999999999999.99||params.p_prima>total){
      status.textContent="La prima no puede superar el valor total de los artículos.";return;
@@ -3390,7 +3404,7 @@ async function openIndependentModule(id){
     if(params.p_saldo_inicial!==null&&Math.abs(params.p_saldo_inicial-(total-params.p_prima))>0.009){
      status.textContent="El saldo inicial debe ser el total de artículos menos la prima.";return;
     }
-    if(!confirm("¿Guardar el contrato de "+fullName+" (DUI terminado en "+duiDigits.slice(-4)+") a nombre del vendedor "+sellerEntered+"? Si el cliente no existe, se registrará. La comisión del vendedor se calcula al 9 % más $3 por batería vendida; el servidor agrega $1 desde la venta 21 de cada quincena. El servidor confirmará el contrato, la venta y el descuento de inventario en una sola operación."))return;
+    // Un solo envío, sin diálogo de confirmación.
     draftButton.disabled=true;status.textContent="Comprobando cliente y vendedor…";
     try{
      if(!window.CLNexusActions)throw Error("Motor de operaciones no disponible");
@@ -3414,9 +3428,9 @@ async function openIndependentModule(id){
       status.textContent="Registrando cliente "+fullName+"…";
       try{
        const createdId=await actions.execute("createClient",{
-        p_nombre:fullName,p_dui:duiDigits,p_direccion:"",p_ubicacion:"",
+        p_nombre:fullName,p_dui:duiDigits,p_direccion:params.p_direccion_contrato,p_ubicacion:"",
         p_telefono:"",p_vivienda:null,p_lugar_trabajo:"",
-        p_telefono_trabajo:"",p_referencias:[]
+        p_telefono_trabajo:"",p_referencias:params.p_referencias_contrato
        });
        matchingClient={id:String(createdId),nombre:fullName};
       }catch(error){
@@ -3462,7 +3476,7 @@ async function openIndependentModule(id){
      if(token!==nexusViewEpoch||moduleHub.hidden)return;
      if(saveError||!result?.contrato_id||!result?.venta_id)throw Error(saveError?.message||"Resultado no verificado");
      integratedPending=null;
-     status.textContent="Contrato de "+fullName+" confirmado. Venta registrada e inventario actualizado.";
+     status.textContent="Contrato de "+fullName+" registrado. Inventario y planilla de "+sellerEntered+" actualizados.";
      confirmForm.reset();clearLoaded();
      draftForm.reset();date.value=new Date().toISOString().slice(0,10);details.replaceChildren();contractLines.length=0;newDetail();
      customerLookup.value="";fillSelect(customer,[],"Buscá un cliente o escribí nombre y DUI");
@@ -3545,7 +3559,24 @@ async function openIndependentModule(id){
            const title=document.createElement("strong");title.textContent="Contrato "+String(row.numero||"")+" · "+String(row.cliente_nombre||"Cliente");
            const detail=document.createElement("small");
            detail.textContent=String(row.fecha||"")+" · "+String(row.estado||"")+" · Venta: "+money(row.total_articulos)+" · Comisión: "+money(row.comision);
-           entry.append(title,detail);items.append(entry);
+           entry.append(title,detail);
+           const view=document.createElement("button");view.type="button";view.className="g2";view.textContent="Ver datos del contrato";
+           const contact=document.createElement("section");contact.hidden=true;view.setAttribute("aria-expanded","false");
+           view.onclick=async()=>{
+            if(!contact.hidden){contact.hidden=true;view.setAttribute("aria-expanded","false");return;}
+            view.disabled=true;contact.hidden=false;view.setAttribute("aria-expanded","true");contact.textContent="Consultando…";
+            try{const {data,error}=await SB.rpc("inv_detalle_contrato",{p_contrato_id:row.contrato_id});
+             if(token!==nexusViewEpoch||moduleHub.hidden||!contact.isConnected)return;
+             if(error||!data)throw Error(error?.message||"Contrato no encontrado");
+             contact.replaceChildren();
+             const p=document.createElement("p");p.textContent="Dirección: "+(data.direccion_contrato||"No registrada en este contrato");contact.append(p);
+             const h=document.createElement("strong");h.textContent="Referencias";contact.append(h);
+             const refs=Array.isArray(data.referencias_contrato)?data.referencias_contrato:[];
+             if(!refs.length){const empty=document.createElement("p");empty.textContent="Sin referencias registradas en este contrato.";contact.append(empty);}
+             for(const ref of refs){const line=document.createElement("p");line.textContent=[ref.nombre,ref.parentesco,ref.telefono].filter(Boolean).join(" · ");contact.append(line);}
+            }catch(e){if(contact.isConnected)contact.textContent="No se pudo consultar: "+String(e.message||e);}
+            finally{view.disabled=false;}
+           };entry.append(view,contact);items.append(entry);
           }
           report.append(items);
          }
@@ -3568,7 +3599,7 @@ async function openIndependentModule(id){
    };
    sellerButton.onclick=refreshSellerList;
    clnHubDetail.append(search,searchButton,sellerButton);
-   sectionLayout=[["Contratos",[draftForm,confirmForm]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
+   sectionLayout=[["Contratos",[draftForm]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
   }
   clnHubDetail.append(results);
   if(kind==="inventory"){
