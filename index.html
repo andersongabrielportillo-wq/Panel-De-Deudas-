@@ -1814,6 +1814,12 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery=""){
  try{const {data,error}=await SB.rpc(row.origen==="excel_v43"?"cln_tarjeta_archivo_v43":"cln_consultar_tarjeta_excel",{p_ruta:row.ruta,p_fila:row.fila,p_columna:row.columna});
  if(!active()||seq!==cardSeq)return;if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta inválida");
  p.textContent="RUTA: "+clnRouteInfoV42(data.ruta).label+" ("+(clnRouteInfoV42(data.ruta).active?"Activa":"Archivo histórico")+") · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
+ const original=document.createElement("table");original.className="cln-adm-table cln-card-v52";const originalBody=original.createTBody();
+ const addOriginal=(label,value)=>{const tr=originalBody.insertRow(),cell=tr.insertCell();const tag=document.createElement("small");tag.textContent=label;const val=document.createElement("strong");val.textContent=String(value??"Sin dato");cell.append(tag,val);};
+ addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);
+ if(Array.isArray(data.encabezados)){for(const value of data.encabezados){if(typeof value==="string"&&value.trim())addOriginal("Encabezado original del Excel",value);}}
+ p.after(original);
+ 
  if(row.origen==="excel_v43"&&row.estado==="historica_activa"&&clnRouteInfoV42(row.ruta).active){
   const payments=document.createElement("section");payments.className="cln-adm-detail";card.append(payments);
   clnOpenArchivePaymentsV44(payments,row,()=>active()&&seq===cardSeq&&!card.hidden,()=>payments.remove());
