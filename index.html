@@ -28,6 +28,7 @@
 <meta name="apple-mobile-web-app-title" content="Panel de Deudas">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>.cln-card-v52{border-collapse:collapse;width:100%;table-layout:fixed}.cln-card-v52 td{border:1px solid var(--border,#87929e);padding:8px;text-align:center;white-space:normal;overflow-wrap:anywhere}.cln-card-v52 td small,.cln-card-v52 td strong{display:block}.cln-card-v52 td small{opacity:.8;font-size:.75rem}.cln-card-v52 td strong{font-size:.9rem}</style>
 </head><body><div id="lgIntro" aria-hidden="true"><div class="orb"></div></div>
 <div id="clnBoot" role="status" aria-live="polite">Verificando tu sesión de CL Nexus…</div>
 <div id="authGate" hidden inert><div class="authCard"><h2>CL Nexus</h2><p>Inicia sesión una sola vez para Inventario, Ventas, Contratos y Garantías.</p><input id="authEmail" type="email" autocomplete="username" placeholder="Correo"><input id="authPass" type="password" autocomplete="current-password" placeholder="Contraseña"><button class="b" id="authLogin">Iniciar sesión</button><div class="authErr" id="authErr"></div></div></div>
@@ -1769,6 +1770,24 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack){
  timer=setInterval(()=>{if(!live()){clearInterval(timer);return;}void poll();},15000);
 }
 
+function clnDueV52(fecha,total,prima){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!Number.isFinite(total)||!Number.isFinite(prima)||prima<0||prima>total)return "";
+ const cents=Math.round(total*100)-Math.round(prima*100),months=Math.floor(cents/3000);
+ if(cents>=100000000)return "";
+ const [y,m,d]=fecha.split("-").map(Number),target=new Date(Date.UTC(y,m-1+months,1));
+ const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+ target.setUTCDate(Math.min(d,last));return target.toISOString().slice(0,10);
+}
+function clnCardHeaderV52(parent,data){
+ const table=document.createElement("table");table.className="cln-adm-table cln-card-v52";
+ const body=table.createTBody();const fmt=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
+ function line(values){const tr=body.insertRow();for(const [label,value,span] of values){const cell=tr.insertCell();cell.colSpan=span||1;const strong=document.createElement("strong");strong.textContent=value==null||value===""?"Sin dato":String(value);const small=document.createElement("small");small.textContent=label;cell.append(small,strong);}}
+ line([["Teléfono",data.telefono],["DUI",data.dui],["Venta",data.total==null?null:fmt.format(Number(data.total))]]);
+ line([["Cliente",data.cliente,3]]);line([["Dirección",data.direccion,3]]);line([["Artículo",data.articulo,3]]);
+ line([["Vendedor",data.vendedor],["Ruta",data.ruta],["VENCE",data.vencimiento]]);
+ line([["Fecha de venta",data.fecha,3]]);
+ parent.replaceChildren(table);
+}
 function clnOpenHistoricalRoutes(panel,active,initialQuery=""){
  const heading=document.createElement("h4");heading.textContent="Tarjetas históricas de rutas";
  const note=document.createElement("p");note.textContent="Las tarjetas de rutas activas del archivo nuevo permiten confirmar el saldo y registrar abonos. Las canceladas y las antiguas son de consulta.";
@@ -2175,7 +2194,26 @@ function clnOpenAdministrativeProjection(id,token,status){
  payrollSearch.oninput=filterPayroll;
  const active=()=>token===nexusViewEpoch&&!moduleHub.hidden&&!!SB_UID&&!!SB_WID;
  const money=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
- let showHistoricalSearch=()=>{};
+ let showHistoricalSearch=()=>{}, refreshRouteTotals=async()=>{};
+ if(kind==="rutas"){
+ const totals=document.createElement("section");totals.className="cln-adm-detail";clnHubDetail.insertBefore(totals,form);
+ let summaryBusy=false;
+ refreshRouteTotals=async()=>{
+ if(summaryBusy||!active())return;summaryBusy=true;
+ try{
+ const {data,error}=await SB.rpc("cln_resumen_rutas_v52");if(!active())return;if(error||!Array.isArray(data))throw Error(error?.message||"Resumen no disponible");
+ const h=document.createElement("h4");h.textContent="Tarjetas y ventas por ruta";
+ const note=document.createElement("p");note.textContent="Históricas activas y contratos nuevos separados hasta conciliar coincidencias. Los montos históricos sin valor numérico quedan pendientes; no se cuentan como cero.";
+ const wrap=document.createElement("div");wrap.className="cln-adm-table-wrap";const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();
+ for(const label of ["Ruta","Tarjetas históricas activas","Ventas históricas conocidas","Sin valor","Tarjetas nuevas","Ventas nuevas","Canceladas / archivo"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
+ const merged=new Map(CLN_ACTIVE_ROUTES_V42.map(([key,label])=>[key,{ruta:label,tarjetas_historicas_activas:0,ventas_historicas_activas:0,historicas_sin_valor:0,tarjetas_nuevas:0,ventas_nuevas:0,canceladas:0,archivo:0}]));
+ for(const row of data){const key=clnRouteKeyV42(row.ruta),v=merged.get(key)||{ruta:clnRouteInfoV42(row.ruta).label};for(const k of ["tarjetas_historicas_activas","ventas_historicas_activas","historicas_sin_valor","tarjetas_nuevas","ventas_nuevas","canceladas","archivo"])v[k]=(v[k]||0)+Number(row[k]||0);merged.set(key,v);}
+ const body=table.createTBody();for(const v of merged.values()){const tr=body.insertRow();for(const value of [v.ruta,v.tarjetas_historicas_activas,money.format(v.ventas_historicas_activas),v.historicas_sin_valor,v.tarjetas_nuevas,money.format(v.ventas_nuevas),v.canceladas+" / "+v.archivo])tr.insertCell().textContent=String(value);}
+ wrap.append(table);totals.replaceChildren(h,note,wrap);
+ }catch(e){if(active())totals.textContent="Resumen de rutas no disponible: "+String(e.message||e);}
+ finally{summaryBusy=false;}
+ };
+ }
  if(kind==="rutas"){
   const routeActions=document.createElement("div");routeActions.className="cln-route-actions-v45";clnHubDetail.append(routeActions);
   const addRouteAction=(button,iconPath)=>{
@@ -2241,14 +2279,18 @@ function clnOpenAdministrativeProjection(id,token,status){
  function showPayments(row){
   if(pendingPayment){status.textContent="Hay un abono pendiente de verificar; reintentá la misma operación antes de cambiar de contrato.";return;}
   const seq=++selection;detailPanel.replaceChildren();
-  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · CONTRATO: "+row.contrato+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);detailPanel.scrollIntoView({block:"start",behavior:"smooth"});
+  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · CONTRATO: "+row.contrato+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);const cardHeader=document.createElement("div");detailPanel.append(cardHeader);detailPanel.scrollIntoView({block:"start",behavior:"smooth"});
   const paymentForm=document.createElement("form");paymentForm.className="cln-adm-filters";
   const add=(label,type)=>{const wrap=document.createElement("label");wrap.textContent=label;const input=document.createElement("input");input.type=type;input.required=true;wrap.append(input);paymentForm.append(wrap);return input;};
   const amount=add("Monto","number");amount.min="0.01";amount.step="0.01";amount.max=String(row.saldo_pendiente);
   const date=add("Fecha","date");date.value=today;const collectorLabel=document.createElement("label");collectorLabel.textContent="Cobrador";const collector=document.createElement("select");collector.required=true;const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Seleccioná un cobrador actual";collector.append(placeholder);collectorLabel.append(collector);paymentForm.append(collectorLabel);
   const submit=document.createElement("button");submit.type="submit";submit.className="g2";submit.textContent="Registrar abono";paymentForm.append(submit);detailPanel.append(paymentForm);
-  const history=document.createElement("div");detailPanel.append(history);let historyPage=0,historySeq=0;
-  async function paymentsHistory(){
+  const history=document.createElement("div");detailPanel.append(history);let historyPage=0,historySeq=0,cardData=null;
+ async function loadCardHeader(){
+ try{const {data,error}=await SB.rpc("cln_datos_tarjeta_v52",{p_contrato:row.contrato_id});if(!active()||seq!==selection)return;if(error||!data)throw Error(error?.message||"Datos no disponibles");cardData=data;clnCardHeaderV52(cardHeader,data);}
+ catch(e){if(active()&&seq===selection)cardHeader.textContent="No se pudo consultar el encabezado completo: "+String(e.message||e);}
+ }
+ async function paymentsHistory(){
    const request=++historySeq;history.textContent="Consultando tarjeta…";submit.disabled=true;
    try{
     const {data,error}=await SB.rpc("cln_consultar_abonos_tarjeta",{p_contrato:row.contrato_id,p_pagina:historyPage});
@@ -2259,7 +2301,9 @@ function clnOpenAdministrativeProjection(id,token,status){
     history.replaceChildren();const heading=document.createElement("h5");heading.textContent="Abonos · "+data.cantidad+" registros";history.append(heading);
     const note=document.createElement("p");note.textContent="Resta reconstruida por fecha de abono, descontando la prima recibida actualmente. No representa necesariamente el saldo histórico si se modificó la prima posteriormente.";history.append(note);
     const wrap=document.createElement("div");wrap.className="cln-adm-table-wrap";const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();for(const label of ["FECHA","ABONO","RESTA","COBRADOR"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
-    const body=table.createTBody();for(const item of data.filas){const tr=body.insertRow();for(const value of [item.fecha,money.format(Number(item.monto)),money.format(Number(item.resta)),item.cobrador])tr.insertCell().textContent=value??"";}wrap.append(table);history.append(wrap);
+    const body=table.createTBody();
+ if(historyPage===0&&Number(data.prima)>0){const tr=body.insertRow();for(const value of [cardData?.fecha_prima||"Fecha por verificar",money.format(Number(data.prima)),money.format(Number(data.total)-Number(data.prima)),"PRIMA"])tr.insertCell().textContent=value;}
+ for(const item of data.filas){const tr=body.insertRow();for(const value of [item.fecha,money.format(Number(item.monto)),money.format(Number(item.resta)),item.cobrador])tr.insertCell().textContent=value??"";}wrap.append(table);history.append(wrap);
     const nav=document.createElement("div");nav.className="cln-adm-pager";for(const [label,delta,disabled] of [["Anterior",-1,historyPage===0],["Siguiente",1,!data.hay_mas]]){const btn=document.createElement("button");btn.type="button";btn.className="g2";btn.textContent=label;btn.disabled=disabled;btn.onclick=()=>{if(active()&&!pendingPayment){historyPage+=delta;void paymentsHistory();}};nav.append(btn);}const pageLabel=document.createElement("span");pageLabel.textContent="Página "+(historyPage+1);nav.append(pageLabel);history.append(nav);
    }catch(err){if(active()&&seq===selection&&request===historySeq){history.textContent="No se pudo verificar la tarjeta: "+String(err.message||err);const retry=document.createElement("button");retry.type="button";retry.className="g2";retry.textContent="Reintentar consulta";retry.onclick=()=>void paymentsHistory();history.append(retry);}}
   }
@@ -2280,10 +2324,11 @@ function clnOpenAdministrativeProjection(id,token,status){
    }catch(err){if(active()){status.textContent="Abono no verificado: "+String(err.message||err)+". Podés reintentar la misma operación.";submit.textContent="Reintentar mismo abono";}}
    finally{submit.disabled=false;}
   };
-  void paymentsHistory();void (async()=>{try{const {data,error}=await SB.rpc("cln_cobradores_actuales");if(!active()||seq!==selection)return;if(error||!Array.isArray(data))throw Error(error?.message||"Catálogo no disponible");for(const x of data){const opt=document.createElement("option");opt.value=x.nombre;opt.textContent=x.nombre;collector.append(opt);}}catch(e){if(active()&&seq===selection)status.textContent="No se pudieron cargar cobradores: "+String(e.message||e);}})();
+  void loadCardHeader().then(()=>paymentsHistory());void (async()=>{try{const {data,error}=await SB.rpc("cln_cobradores_actuales");if(!active()||seq!==selection)return;if(error||!Array.isArray(data))throw Error(error?.message||"Catálogo no disponible");for(const x of data){const opt=document.createElement("option");opt.value=x.nombre;opt.textContent=x.nombre;collector.append(opt);}}catch(e){if(active()&&seq===selection)status.textContent="No se pudieron cargar cobradores: "+String(e.message||e);}})();
  }
  async function load(){
   if(!active()||busy)return;busy=true;refresh.disabled=true;prev.disabled=true;next.disabled=true;
+  void refreshRouteTotals();
   try{
    if(kind==="rutas"&&routeTerm){
     const found=await clnSearchRouteClientsV41(SB,routeTerm,activeRange,active);
@@ -3439,12 +3484,13 @@ async function openIndependentModule(id){
    const depositCheckbox=document.createElement("input");depositCheckbox.type="checkbox";depositReceived.append(depositCheckbox,document.createTextNode(" Prima recibida"));draftForm.append(depositReceived);
    const detailsTitle=document.createElement("h5");detailsTitle.textContent="Artículos del contrato";draftForm.append(detailsTitle);
    const details=document.createElement("div");draftForm.append(details);
-   const contractLines=[];const commissionNote=document.createElement("small");commissionNote.className="cln-field-helper";draftForm.insertBefore(commissionNote,depositReceived);
+   const contractLines=[];const dueNote=document.createElement("small");dueNote.className="cln-field-helper";draftForm.insertBefore(dueNote,depositReceived);const commissionNote=document.createElement("small");commissionNote.className="cln-field-helper";draftForm.insertBefore(commissionNote,depositReceived);
    const recalcContractCommission=()=>{let total=0,previous=0,bonus=0;const validLines=contractLines.filter(line=>line.item.value&&Number.isInteger(Number(line.qty.value))&&Number(line.qty.value)>0&&line.price.value!==""&&Number.isFinite(Number(line.price.value))&&Number(line.price.value)>=0);const units=validLines.reduce((sum,line)=>sum+Number(line.qty.value),0);const onlyDeposit=units===1&&Number(deposit.value)>=40;
     for(const line of contractLines){const price=Number(line.price.value),qty=Number(line.qty.value);if(validLines.includes(line)){total+=Math.round(price*100)*qty;bonus+=clnBatteryBonusCents(inventory.find(x=>String(x.id)===line.item.value)?.nombre,qty);}const next=onlyDeposit?0:Math.round(total*9/100)+bonus;line.lineCommission.value=((next-previous)/100).toFixed(2);previous=next;}commission.value=(previous/100).toFixed(2);
+    const due=modality.value==="credito"&&validLines.length?clnDueV52(date.value,total/100,Number(deposit.value)):"";dueNote.textContent=due?"Vencimiento calculado: "+due:"Vencimiento: completa fecha, artículos y prima.";
     commissionNote.textContent=onlyDeposit?"Venta individual: prima para el vendedor, sin comisión adicional ni bonos.":units>1?"Combo: 9 % más bonos de batería aplicables, sin importar la prima.":"Comisión de venta: 9 % más bonos aplicables.";if(supervisor.value)commissionNote.textContent+=" Supervisión de Mauricio: $"+(Math.round(total/100)/100).toFixed(2)+", independiente de la prima.";
    };
-   deposit.addEventListener("input",recalcContractCommission);supervisor.addEventListener("change",recalcContractCommission);
+   deposit.addEventListener("input",recalcContractCommission);supervisor.addEventListener("change",recalcContractCommission);date.addEventListener("change",recalcContractCommission);modality.addEventListener("change",recalcContractCommission);
    // Catálogo accesible para admin y secretaria sin exponer existencias administrativas.
    const inventory=await nexusReader.list("contractInventory");
    const stockResult=await SB.rpc("cln_existencias_contratos_v49");
