@@ -1790,9 +1790,21 @@ function clnDueV52(fecha,total,prima){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!Number.isFinite(total)||!Number.isFinite(prima)||prima<0||prima>total)return "";
  const cents=Math.round(total*100)-Math.round(prima*100),months=Math.floor(cents/3000);
  if(cents>=100000000)return "";
- const [y,m,d]=fecha.split("-").map(Number),target=new Date(Date.UTC(y,m-1+months,1));
+ const [y,m,d]=fecha.split("-").map(Number);const source=new Date(Date.UTC(y,m-1,d));if(!Number.isFinite(source.getTime())||source.toISOString().slice(0,10)!==fecha)return "";const target=new Date(Date.UTC(y,m-1+months,1));
  const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
  target.setUTCDate(Math.min(d,last));return target.toISOString().slice(0,10);
+}
+function clnHistoricalDueV52(data){
+ const parse=v=>{const s=String(v??"").trim();return /^\d{1,12}(?:\.\d{1,2})?$/.test(s)?Number(s):null;};
+ const total=parse(data.valor);
+ const rows=Array.isArray(data.filas)?data.filas:[];
+ const marked=rows.filter(x=>String(x.cobrador??"").trim().toUpperCase()==="PRIMA");
+ if(marked.length!==1||total===null)return null;
+ const p=marked[0],prima=parse(p.abono),raw=String(p.fecha??"").trim();let fecha="";
+ if(/^\d{5}(?:\.0+)?$/.test(raw)&&Number(raw)>=30000&&Number(raw)<=80000)fecha=new Date(Date.UTC(1899,11,30)+Number(raw)*86400000).toISOString().slice(0,10);
+ else if(/^\d{4}-\d{2}-\d{2}$/.test(raw))fecha=raw;
+ if(prima===null||prima>total||!fecha)return null;
+ const vence=clnDueV52(fecha,total,prima);return vence?{fecha,prima,total,vence}:null;
 }
 function clnCardHeaderV52(parent,data){
  const table=document.createElement("table");table.className="cln-adm-table cln-card-v52";
@@ -1844,7 +1856,7 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  p.textContent="RUTA: "+clnRouteInfoV42(data.ruta).label+" ("+(clnRouteInfoV42(data.ruta).active?"Activa":"Archivo histórico")+") · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
  const original=document.createElement("table");original.className="cln-adm-table cln-card-v52";const originalBody=original.createTBody();
  const addOriginal=(label,value)=>{const tr=originalBody.insertRow(),cell=tr.insertCell();const tag=document.createElement("small");tag.textContent=label;const val=document.createElement("strong");val.textContent=String(value??"Sin dato");cell.append(tag,val);};
- addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);
+ addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);const estimate=clnHistoricalDueV52(data);addOriginal("Vencimiento estimado (no confirmado)",estimate?estimate.vence:"Pendiente de verificar");if(estimate){addOriginal("Base de cálculo","Fecha de prima: "+estimate.fecha+" · Prima: $"+estimate.prima.toFixed(2)+" · No necesariamente coincide con fecha de venta");}
  if(Array.isArray(data.encabezados)){for(const value of data.encabezados){if(typeof value==="string"&&value.trim())addOriginal("Encabezado original del Excel",value);}}
  p.after(original);
  
@@ -2234,8 +2246,8 @@ function clnOpenAdministrativeProjection(id,token,status){
  const dateField=(label,value)=>{const wrap=document.createElement("label");wrap.textContent=label;const input=document.createElement("input");input.type="date";input.required=true;input.value=value;wrap.append(input);form.append(wrap);return input};
  const from=dateField("Desde",kind==="rutas"?getDate("year")+"-01-01":today.slice(0,7)+"-01");
  const to=dateField("Hasta",today);
- const routeSearch=document.createElement("input");routeSearch.type="search";routeSearch.maxLength=100;routeSearch.autocomplete="off";routeSearch.placeholder="Nombre o DUI del cliente";
- if(kind==="rutas"){const label=document.createElement("label");label.textContent="Buscar cliente";label.append(routeSearch);form.append(label);}
+ const routeFilter=document.createElement("select");routeFilter.setAttribute("aria-label","Filtrar contratos nuevos por ruta");const routeAll=document.createElement("option");routeAll.value="";routeAll.textContent="Todas las rutas";routeFilter.append(routeAll);for(const [key,label] of CLN_ACTIVE_ROUTES_V42){const opt=document.createElement("option");opt.value=key;opt.textContent=label;routeFilter.append(opt);}const routeSearch=document.createElement("input");routeSearch.type="search";routeSearch.maxLength=100;routeSearch.autocomplete="off";routeSearch.placeholder="Nombre o DUI del cliente";
+ if(kind==="rutas"){const rl=document.createElement("label");rl.textContent="Ruta de contratos nuevos";rl.append(routeFilter);form.append(rl);const label=document.createElement("label");label.textContent="Buscar cliente";label.append(routeSearch);form.append(label);}
  const refresh=document.createElement("button");refresh.type="submit";refresh.className="g2";refresh.textContent="Actualizar";form.append(refresh);
  const list=document.createElement("div");list.className="cln-adm-table-wrap";
  const pager=document.createElement("div");pager.className="cln-adm-pager";
@@ -2257,7 +2269,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  payrollSearch.oninput=filterPayroll;
  const active=()=>token===nexusViewEpoch&&!moduleHub.hidden&&!!SB_UID&&!!SB_WID;
  const money=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
- let showHistoricalSearch=()=>{},openRouteArchive=()=>{}, refreshRouteTotals=async()=>{};
+ let showHistoricalSearch=()=>{},openRouteArchive=()=>{}, refreshRouteTotals=async()=>{}, selectedRoute="";
  if(kind==="rutas"){
  const totals=document.createElement("section");totals.className="cln-adm-detail";clnHubDetail.insertBefore(totals,form);
  let summaryBusy=false;
@@ -2266,12 +2278,12 @@ function clnOpenAdministrativeProjection(id,token,status){
  try{
  const {data,error}=await SB.rpc("cln_resumen_rutas_v52");if(!active())return;if(error||!Array.isArray(data))throw Error(error?.message||"Resumen no disponible");
  const h=document.createElement("h4");h.textContent="Tarjetas y ventas por ruta";
- const note=document.createElement("p");note.textContent="Históricas activas y contratos nuevos separados hasta conciliar coincidencias. Los montos históricos sin valor numérico quedan pendientes; no se cuentan como cero.";
+ const note=document.createElement("p");note.textContent="Históricas activas y contratos nuevos separados hasta conciliar coincidencias. Los montos históricos sin valor numérico quedan pendientes; no se cuentan como cero. Los totales corresponden a ventas originales, no a saldo por cobrar.";
  const wrap=document.createElement("div");wrap.className="cln-adm-table-wrap";const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();
  for(const label of ["Ruta","Tarjetas (provisional)","Ventas conocidas (provisional)","Sin valor","Históricas activas","Nuevas","Canceladas / archivo"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
  const merged=new Map(CLN_ACTIVE_ROUTES_V42.map(([key,label])=>[key,{ruta:label,tarjetas_historicas_activas:0,ventas_historicas_activas:0,historicas_sin_valor:0,tarjetas_nuevas:0,ventas_nuevas:0,canceladas:0,archivo:0}]));
  for(const row of data){const key=clnRouteKeyV42(row.ruta),v=merged.get(key)||{ruta:clnRouteInfoV42(row.ruta).label};for(const k of ["tarjetas_historicas_activas","ventas_historicas_activas","historicas_sin_valor","tarjetas_nuevas","ventas_nuevas","canceladas","archivo"])v[k]=(v[k]||0)+Number(row[k]||0);merged.set(key,v);}
- const body=table.createTBody();for(const [key,v] of merged){const tr=body.insertRow();const cell=tr.insertCell();const link=document.createElement("button");link.type="button";link.className="g2";link.textContent=v.ruta;link.onclick=()=>openRouteArchive(key);cell.append(link);for(const value of [v.tarjetas_historicas_activas+v.tarjetas_nuevas,money.format(v.ventas_historicas_activas+v.ventas_nuevas),v.historicas_sin_valor,v.tarjetas_historicas_activas,v.tarjetas_nuevas,v.canceladas+" / "+v.archivo])tr.insertCell().textContent=String(value);}
+ const body=table.createTBody();for(const [key,v] of merged){const tr=body.insertRow();const cell=tr.insertCell();const link=document.createElement("button");link.type="button";link.className="g2";link.textContent=v.ruta;link.onclick=()=>{if(busy||pendingPayment)return;if([...routeFilter.options].some(o=>o.value===key)){routeFilter.value=key;form.requestSubmit();}openRouteArchive(key);};cell.append(link);for(const value of [v.tarjetas_historicas_activas+v.tarjetas_nuevas,money.format(v.ventas_historicas_activas+v.ventas_nuevas),v.historicas_sin_valor,v.tarjetas_historicas_activas,v.tarjetas_nuevas,v.canceladas+" / "+v.archivo])tr.insertCell().textContent=String(value);}
  wrap.append(table);totals.replaceChildren(h,note,wrap);
  }catch(e){if(active())totals.textContent="Resumen de rutas no disponible: "+String(e.message||e);}
  finally{summaryBusy=false;}
@@ -2416,10 +2428,11 @@ function clnOpenAdministrativeProjection(id,token,status){
    if(kind==="rutas"&&routeTerm){
     const found=await clnSearchRouteClientsV41(SB,routeTerm,activeRange,active);
     if(!active()||!found)return;
-    more=false;page=0;draw(found.rows);pageLabel.textContent="Resultados";
-    status.textContent=found.rows.length+" cuenta(s) encontradas en el período."+ (found.limited?" La búsqueda alcanzó el límite de 60 contratos; escribe un nombre más específico o el DUI completo.":"");
+    more=false;page=0;const filtered=selectedRoute?found.rows.filter(x=>clnRouteKeyV42(x.ruta)===selectedRoute):found.rows;draw(filtered);pageLabel.textContent="Resultados";
+    status.textContent=filtered.length+" cuenta(s) encontradas en el período."+ (found.limited?" La búsqueda alcanzó el límite de 60 contratos; escribe un nombre más específico o el DUI completo.":"");
     return;
    }
+   if(kind==="rutas"&&selectedRoute){const all=[];let remaining=true;for(let p=0;remaining;p++){if(p>=100)throw Error("Reduce el período para filtrar esta ruta");const x=await SB.rpc("cln_consultar_integracion",{p_tipo:kind,p_desde:activeRange.from,p_hasta:activeRange.to,p_pagina:p});if(!active())return;if(x.error||!Array.isArray(x.data?.filas))throw Error(x.error?.message||"No se pudo consultar");all.push(...x.data.filas.filter(row=>clnRouteKeyV42(row.ruta)===selectedRoute));remaining=!!x.data.hay_mas;}more=all.length>(page+1)*100;draw(all.slice(page*100,(page+1)*100));pageLabel.textContent="Página "+(page+1);status.textContent=all.length+" contrato(s) en "+clnRouteInfoV42(selectedRoute).label;return;}
    const {data,error}=await SB.rpc("cln_consultar_integracion",{p_tipo:kind,p_desde:activeRange.from,p_hasta:activeRange.to,p_pagina:kind==="planillas"?0:page});
    if(!active())return;
    if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta no válida");
@@ -2435,7 +2448,7 @@ function clnOpenAdministrativeProjection(id,token,status){
   }catch(e){if(active()){list.replaceChildren();status.textContent="No se pudo consultar: "+String(e.message||e);more=false;}}
   finally{busy=false;if(active()){refresh.disabled=false;prev.disabled=page===0;next.disabled=!more;}}
  }
- form.onsubmit=e=>{e.preventDefault();if(busy)return;if(from.value>to.value||(Date.parse(to.value)-Date.parse(from.value))/86400000>366){status.textContent="Elegí un período válido de hasta 366 días.";return;}if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cambiar el período.";return;}selection++;detailPanel.replaceChildren();activeRange={from:from.value,to:to.value};routeTerm=kind==="rutas"?routeSearch.value.trim():"";if(kind==="rutas"&&routeTerm)showHistoricalSearch(routeTerm);page=0;void load();};
+ form.onsubmit=e=>{e.preventDefault();if(busy)return;if(from.value>to.value||(Date.parse(to.value)-Date.parse(from.value))/86400000>366){status.textContent="Elegí un período válido de hasta 366 días.";return;}if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cambiar el período.";return;}selection++;detailPanel.replaceChildren();activeRange={from:from.value,to:to.value};routeTerm=kind==="rutas"?routeSearch.value.trim():"";selectedRoute=kind==="rutas"?routeFilter.value:"";if(kind==="rutas"&&routeTerm)showHistoricalSearch(routeTerm);page=0;void load();};
  prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};
  next.onclick=()=>{if(!busy&&more){page++;void load();}};
  void load();
