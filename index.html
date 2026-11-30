@@ -1696,13 +1696,13 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack){
  const field=(form,label,tag="input",type)=>{const wrap=el("label",label),input=el(tag);if(type)input.type=type;wrap.append(input);form.append(wrap);return input;};
  const validMoney=s=>/^\d{1,12}(\.\d{1,2})?$/.test(s)&&Number.isFinite(Number(s));
  async function load(page=0){
-  if(!live()||busy||pending)return;busy=true;revision++;back.disabled=refresh.disabled=true;status.textContent="Consultando cuenta…";
+  if(!live()||busy||pending)return;busy=true;revision++;back.disabled=refresh.disabled=true;body.inert=true;status.textContent="Consultando cuenta…";
   try{
    const {data,error}=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:page});
    if(!live())return;if(error||!data||!Array.isArray(data.filas)||!Array.isArray(data.cobradores))throw Error(error?.message||"Respuesta inválida");
    detail=data;historyPage=page;dirty=false;draw();status.textContent="Saldo sincronizado · "+stamp();
   }catch(e){if(live())status.textContent="No se pudo consultar. "+String(e.message||e);}
-  finally{busy=false;if(live())back.disabled=refresh.disabled=false;}
+  finally{busy=false;if(live()){back.disabled=refresh.disabled=false;body.inert=false;}}
  }
  function draw(){
   const d=detail;body.replaceChildren();
