@@ -1866,6 +1866,21 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  prev.textContent="Anterior";next.textContent="Siguiente";pager.append(prev,pageLabel,next);
  const card=document.createElement('section');card.className='cln-adm-detail';card.hidden=true;panel.replaceChildren(heading,note,form,msg,card,list,pager);
  let cardSeq=0;let page=0,busy=false,more=false,initialized=false,filters={ruta:initialRoute,busqueda:initialQuery,estado:""};
+ const importContacts=document.createElement("details"),importTitle=document.createElement("summary");importTitle.textContent="Carga privada de datos originales (administración)";importContacts.append(importTitle);
+ const importNote=document.createElement("p");importNote.textContent="Carga el archivo JSON privado preparado desde el Excel original. Solo completa datos de tarjetas que coinciden con su hoja, posición, cliente y artículo; no crea contratos ni abonos.";
+ const contactFile=document.createElement("input");contactFile.type="file";contactFile.accept=".json,application/json";
+ const contactButton=document.createElement("button");contactButton.type="button";contactButton.className="g2";contactButton.textContent="Importar datos históricos";const contactStatus=document.createElement("p");contactStatus.setAttribute("role","status");importContacts.append(importNote,contactFile,contactButton,contactStatus);form.after(importContacts);
+ contactButton.onclick=async()=>{
+ if(!active()||contactButton.disabled||!contactFile.files?.[0])return;
+ const file=contactFile.files[0];if(file.size>20000000){contactStatus.textContent="Archivo demasiado grande";return;}
+ contactButton.disabled=contactFile.disabled=true;
+ try{const payload=JSON.parse(await file.text());if(!/^[a-f0-9]{64}$/.test(payload.source_sha)||!Array.isArray(payload.tarjetas)||payload.tarjetas.length>20000)throw Error("Archivo inválido");
+ if(!confirm("¿Completar los datos históricos coincidentes? No modificará saldos ni pagos."))return;
+ let added=0,skipped=0,existing=0;
+ for(let i=0;i<payload.tarjetas.length;i+=100){if(!active())return;const {data,error}=await SB.rpc("cln_importar_contactos_v53",{p_sha:payload.source_sha,p_tarjetas:payload.tarjetas.slice(i,i+100)});if(error||!data)throw Error(error?.message||"Respuesta inválida");added+=Number(data.insertados);skipped+=Number(data.omitidos);existing+=Number(data.existentes);contactStatus.textContent=Math.min(i+100,payload.tarjetas.length)+"/"+payload.tarjetas.length+" · Nuevas: "+added+" · Omitidas: "+skipped+" · Existentes: "+existing;}
+ contactStatus.textContent="Carga terminada · Nuevas: "+added+" · Omitidas: "+skipped+" · Existentes: "+existing;
+ }catch(e){contactStatus.textContent="Carga no completada: "+String(e.message||e)+". Puedes volver a importar el mismo archivo; no se duplican registros.";}finally{contactButton.disabled=contactFile.disabled=false;}
+ };
  async function openCard(row){
  const seq=++cardSeq;card.hidden=false;card.replaceChildren();list.hidden=true;form.hidden=true;pager.hidden=true;
  const back=document.createElement("button");back.type="button";back.className="g2";back.textContent="Volver a las tarjetas";back.onclick=()=>{cardSeq++;card.hidden=true;card.replaceChildren();list.hidden=false;form.hidden=false;pager.hidden=false;};
@@ -1875,7 +1890,13 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  p.textContent="RUTA: "+clnRouteInfoV42(data.ruta).label+" ("+(clnRouteInfoV42(data.ruta).active?"Activa":"Archivo histórico")+") · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
  const original=document.createElement("table");original.className="cln-adm-table cln-card-v52";const originalBody=original.createTBody();
  const addOriginal=(label,value)=>{const tr=originalBody.insertRow(),cell=tr.insertCell();const tag=document.createElement("small");tag.textContent=label;const val=document.createElement("strong");val.textContent=String(value??"Sin dato");cell.append(tag,val);};
- addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);const estimate=row.origen==="excel_v43"&&row.estado==="historica_activa"?clnHistoricalDueV52(data):null;if(estimate){addOriginal("Vencimiento estimado (no confirmado)",estimate.vence);addOriginal("Base de cálculo","Fecha de prima: "+estimate.fecha+" · Prima: $"+estimate.prima.toFixed(2)+" · No necesariamente coincide con fecha de venta");}
+ if(row.origen==="excel_v43"){
+ const estimate=!data.vencimiento_original&&row.estado==="historica_activa"?clnHistoricalDueV52(data):null;
+ const holder=document.createElement("div");clnCardHeaderV52(holder,{cliente:data.cliente||row.cliente,articulo:data.articulo,vendedor:data.vendedor,total:/^\d+(\.\d+)?$/.test(String(data.valor??"").trim())?Number(data.valor):null,telefono:data.telefono,dui:data.dui,direccion:data.direccion,ruta:data.ruta,vencimiento:data.vencimiento_original||null});
+ originalBody.append(...holder.querySelector("tbody").children);
+ if(data.valor&&!/^\d+(\.\d+)?$/.test(String(data.valor).trim()))addOriginal("Valor original del Excel",data.valor);
+ if(estimate){addOriginal("Vencimiento estimado (no confirmado)",estimate.vence);addOriginal("Base de cálculo","Fecha de prima: "+estimate.fecha+" · Prima: $"+estimate.prima.toFixed(2)+" · No necesariamente coincide con fecha de venta");}
+ }else{addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);}
  if(Array.isArray(data.encabezados)){for(const value of data.encabezados){if(typeof value==="string"&&value.trim())addOriginal("Encabezado original del Excel",value);}}
  p.after(original);
  
