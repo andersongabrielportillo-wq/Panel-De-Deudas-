@@ -1765,7 +1765,22 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack){
   if(d.filas.length){const table=el("table",null,"cln-adm-table"),wrap=el("div",null,"cln-adm-table-wrap"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["Fecha","Cobrador","Abono","Comisión","Saldo después del registro"]){const th=el("th",label);th.scope="col";head.append(th);}
    for(const p of d.filas){const tr=tb.insertRow();for(const v of [p.fecha,p.cobrador,fmt(p.monto),fmt(p.comision),fmt(p.saldo_resultante)])tr.insertCell().textContent=String(v??"—");}wrap.append(table);body.append(wrap);
   }else body.append(el("p","Sin cobros posteriores al corte."));
-  const pager=el("div",null,"cln-adm-pager"),prev=button("Anterior"),next=button("Siguiente");prev.disabled=historyPage===0;next.disabled=!d.hay_mas;prev.onclick=()=>{if(!pending&&!dirty)void load(historyPage-1);else status.textContent="Guarda o descarta los datos escritos antes de cambiar de página.";};next.onclick=()=>{if(!pending&&!dirty)void load(historyPage+1);else status.textContent="Guarda o descarta los datos escritos antes de cambiar de página.";};pager.append(prev,el("span","Página "+(historyPage+1)),next);body.append(pager);
+  const printNew=button("Imprimir cobros posteriores al corte");body.append(printNew);
+ printNew.onclick=async()=>{
+ if(!live()||busy||pending||printNew.disabled)return;printNew.disabled=true;
+ try{
+ const first=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:0});if(!live())return;if(first.error||!Array.isArray(first.data?.filas))throw Error(first.error?.message||"Consulta inválida");
+ const snapshot=first.data,all=[...snapshot.filas];let more=snapshot.hay_mas;
+ for(let page=1;more;page++){if(page>100)throw Error("Historial demasiado extenso");const x=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:page});if(!live())return;if(x.error||!Array.isArray(x.data?.filas)||String(x.data.saldo_operativo)!==String(snapshot.saldo_operativo))throw Error("El historial cambió; vuelve a consultar");all.push(...x.data.filas);more=x.data.hay_mas;}
+ const meta=el("p",row.cliente+" · Ruta: "+row.ruta+" · Saldo de apertura: "+fmt(snapshot.saldo_confirmado)+" · Corte: "+(snapshot.fecha_corte||"Sin confirmar")+" · Saldo operativo: "+fmt(snapshot.saldo_operativo));
+ const table=el("table"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["FECHA","ABONO","RESTA","COBRADOR"]){const th=el("th",label);head.append(th);}
+ for(const p of all.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)))){const tr=tb.insertRow();for(const v of [p.fecha,fmt(p.monto),fmt(p.saldo_resultante),p.cobrador])tr.insertCell().textContent=String(v??"");}
+ const note=el("p","Este documento contiene únicamente los cobros posteriores al corte confirmado. El historial original del Excel se imprime por separado.");
+ clnPrintCardV52("COBROS DE TARJETA HISTÓRICA",[meta,table,note],live);
+ }catch(e){if(live())status.textContent="No se pudo imprimir: "+String(e.message||e);}
+ finally{printNew.disabled=false;}
+ };
+ const pager=el("div",null,"cln-adm-pager"),prev=button("Anterior"),next=button("Siguiente");prev.disabled=historyPage===0;next.disabled=!d.hay_mas;prev.onclick=()=>{if(!pending&&!dirty)void load(historyPage-1);else status.textContent="Guarda o descarta los datos escritos antes de cambiar de página.";};next.onclick=()=>{if(!pending&&!dirty)void load(historyPage+1);else status.textContent="Guarda o descarta los datos escritos antes de cambiar de página.";};pager.append(prev,el("span","Página "+(historyPage+1)),next);body.append(pager);
  }
  void load();
  timer=setInterval(()=>{if(!live()){clearInterval(timer);return;}void poll();},15000);
