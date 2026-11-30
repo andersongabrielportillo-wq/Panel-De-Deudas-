@@ -16,6 +16,8 @@
 .cln-route-action-v45>svg{flex:none}.cln-route-action-v45>span{min-width:0;overflow-wrap:break-word}.cln-route-actions-v45>section{min-width:0;max-width:100%}.cln-route-actions-v45>[hidden]{display:none!important}
 
 .cln-contract-reference{display:grid;gap:8px;padding:10px;border:1px solid rgba(127,150,180,.24);border-radius:12px;min-width:0}.cln-contract-reference input{min-width:0;width:100%}
+
+.cln-save-notice-v48:empty{display:none}.cln-save-notice-v48{padding:12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}.cln-save-notice-v48[data-state="error"]{color:#ffb7b7;border:1px solid #a95151}.cln-save-notice-v48[data-state="success"]{color:#a9eac8;border:1px solid #398b66}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#0b1f3a">
@@ -119,6 +121,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:14.5px}details.box[
   <button class="g2 cln-tab" type="button" id="clnHubInventory">Inventario</button>
   <button class="g2 cln-tab" type="button" id="clnHubSales">Ventas</button>
   <button class="g2 cln-tab" type="button" id="clnHubContracts">Contratos</button>
+  <button class="g2 cln-tab" type="button" id="clnHubPendingDeliveries">Entregas pendientes</button>
   <button class="g2 cln-tab" type="button" id="clnHubSellers">Vendedores</button>
   <button class="g2 cln-tab" type="button" id="clnHubWarranties">Garantías</button>
   <button class="g2 cln-tab" type="button" id="clnHubLedger">Libro de ventas</button>
@@ -1073,6 +1076,7 @@ const clnHubViews=Object.freeze({
  clnHubInventory:{title:"Inventario",description:"Consultá tus existencias y gestioná entradas, traslados y artículos."},
  clnHubSales:{title:"Ventas",description:"Registrá ventas con búsqueda rápida de artículos y selección de vendedor."},
  clnHubContracts:{title:"Contratos",description:"Creá contratos, asigná clientes y vendedores, y administrá primas."},
+ clnHubPendingDeliveries:{title:"Entregas pendientes",description:"Registrá pedidos sin descontar existencias. Completá la venta cuando entregues los artículos."},
  clnHubSellers:{title:"Vendedores",description:"Registrá y consultá los vendedores disponibles en CL Nexus."},
  clnHubWarranties:{title:"Garantías",description:"Gestioná devoluciones, liberaciones y reparaciones autorizadas."},
  clnHubLedger:{title:"Libro de ventas",description:"Consulta de ventas nuevas y anulaciones registradas en CL Nexus."},
@@ -2265,6 +2269,68 @@ function clnOpenAdministrativeProjection(id,token,status){
  timer=setInterval(()=>{if(!active()){clearInterval(timer);return;}if(document.visibilityState==="visible"&&!payrollOpen&&!(kind==="rutas"&&routeTerm))void load();},15000);
 }
 
+
+function clnOpenPendingDeliveriesV48(panel,active){
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+ const btn=(text,type="button")=>{const b=el("button",text,"g2");b.type=type;return b;};
+ const fmt=v=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v)||0);
+ const form=el("form",null,"cln-adm-filters"),state=el("select"),search=el("input"),submit=btn("Buscar","submit"),refresh=btn("Actualizar");
+ for(const [v,t] of [["pendiente","Pendientes"],["entregada","Entregadas"],["","Todas"]]){const o=el("option",t);o.value=v;state.append(o);}
+ search.type="search";search.placeholder="Nombre del cliente o vendedor";search.maxLength=200;
+ form.append(state,search,submit,refresh);const status=el("p"),rows=el("div"),pager=el("div",null,"cln-adm-pager"),prev=btn("Anterior"),next=btn("Siguiente"),pageLabel=el("span");
+ status.setAttribute("role","status");pager.append(prev,pageLabel,next);panel.replaceChildren(form,status,rows,pager);
+ let page=0,busy=false,more=false,filters={estado:"pendiente",busqueda:""};
+ const live=()=>active()&&panel.isConnected;
+ const controls=()=>{state.disabled=search.disabled=submit.disabled=refresh.disabled=busy;prev.disabled=busy||page===0;next.disabled=busy||!more;};
+ async function load(){
+  if(!live()||busy)return;busy=true;controls();status.textContent="Consultando entregas…";
+  try{
+   const {data,error}=await SB.rpc("cln_listar_entregas_v48",{p_estado:filters.estado,p_busqueda:filters.busqueda,p_pagina:page});
+   if(!live())return;if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta inválida");
+   rows.replaceChildren();more=!!data.hay_mas;status.textContent=data.total+" entrega(s)";pageLabel.textContent="Página "+(page+1);
+   if(!data.filas.length)rows.append(el("p","No hay entregas en esta consulta.","cln-empty"));
+   for(const row of data.filas){
+    const card=el("article",null,"cln-item-card");card.append(el("strong",row.cliente+" · "+row.vendedor),el("p",row.estado==="pendiente"?"Pendiente de entregar":"Entregada"),el("small",row.fecha+" · "+(row.ruta||"Sin ruta")));
+    const articles=Array.isArray(row.articulos)?row.articulos:[];const total=articles.reduce((sum,d)=>sum+Number(d.cantidad)*Number(d.precio),0);
+    card.append(el("p","Total: "+fmt(total)+" · Prima: "+fmt(row.prima)+(row.prima_recibida?" (anotada como recibida)":"")));
+    if(row.direccion)card.append(el("p","Dirección: "+row.direccion));
+    const extra=el("details"),summary=el("summary","Referencias y observaciones");extra.append(summary);
+    for(const ref of row.referencias||[])extra.append(el("p",[ref.nombre,ref.parentesco,ref.telefono].filter(Boolean).join(" · ")));
+    if(row.observaciones)extra.append(el("p",row.observaciones));card.append(extra);
+    const locations=new Map();
+    for(const d of articles){
+     const line=el("div");line.append(el("p",d.nombre+" · "+d.cantidad+" × "+fmt(d.precio)));
+     if(row.estado==="pendiente"&&!locations.has(d.item_id)){
+      const label=el("label","Entregar desde"),select=el("select");for(const [v,t] of [["1","Oficina"],["2","Bodega"]]){const o=el("option",t);o.value=v;select.append(o);}
+      select.value=String(d.ubicacion);label.append(select);line.append(label);locations.set(d.item_id,select);
+     }card.append(line);
+    }
+    if(row.estado==="pendiente"){
+     const action=btn("Registrar entrega"),msg=el("p");msg.setAttribute("role","alert");card.append(action,msg);
+     action.onclick=async()=>{
+      if(busy||!live())return;
+      const allocation=Object.fromEntries([...locations].map(([key,select])=>[key,Number(select.value)]));
+      if(!confirm("¿Ya entregaste todos los artículos de esta solicitud? Se registrará la venta, se descontarán existencias y se generará la comisión."))return;
+      busy=true;controls();action.disabled=true;for(const select of locations.values())select.disabled=true;msg.textContent="Registrando entrega…";
+      try{
+       const {data,error}=await SB.rpc("cln_completar_entrega_v48",{p_id:row.id,p_ubicaciones:allocation});
+       if(!live())return;if(error||data?.entregada!==true)throw Error(error?.message||"Resultado no confirmado");
+       msg.textContent="Entrega registrada. Venta e inventario actualizados.";
+      }catch(e){if(live())msg.textContent="No se registró la entrega: "+String(e.message||e)+". Si falta inventario, registra primero la entrada real.";return;}
+      finally{busy=false;controls();if(live()){action.disabled=false;for(const select of locations.values())select.disabled=false;}}
+      if(live())await load();
+     };
+    }
+    rows.append(card);
+   }
+  }catch(e){if(live())status.textContent="No se pudo consultar: "+String(e.message||e);}
+  finally{busy=false;if(live())controls();}
+ }
+ form.onsubmit=e=>{e.preventDefault();if(busy)return;filters={estado:state.value,busqueda:search.value.trim()};page=0;void load();};
+ refresh.onclick=()=>void load();prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};next.onclick=()=>{if(!busy&&more){page++;void load();}};
+ void load();
+}
+
 async function openIndependentModule(id){
  document.getElementById("clnPrintableInventory")?.remove();
  if(clnModuleHistoryDialog.open)clnModuleHistoryDialog.close();
@@ -2283,7 +2349,8 @@ async function openIndependentModule(id){
   if(["clnHubLedger","clnHubRoutes","clnHubPayroll"].includes(id)){void clnRecordModuleUse(clnModuleByButton[id]);clnOpenAdministrativeProjection(id,token,status);return;}
   if(!window.CLNexusReader)throw Error("Módulo de consultas no disponible");
   if(!nexusReader)nexusReader=window.CLNexusReader.createNexusReader({client:SB,authorized:()=>!!SB_UID&&!!SB_WID});
-  void clnRecordModuleUse(clnModuleByButton[id]);
+  if(id!=="clnHubPendingDeliveries")void clnRecordModuleUse(clnModuleByButton[id]);
+  const pendingDeliveryMode=id==="clnHubPendingDeliveries";
   if(id==="clnHubWarranties"){
    status.textContent="Liberación de garantía: requiere autorización del servidor.";
    if(!window.CLNexusActions)throw Error("Motor de operaciones no disponible");
@@ -3215,7 +3282,7 @@ async function openIndependentModule(id){
    };
    // La confirmación de nuevos contratos se realiza en el servidor al registrarlos. El formulario antiguo no se muestra.
    const draftForm=document.createElement("form");
-   const draftTitle=document.createElement("h4");draftTitle.textContent="Registrar contrato";
+   const draftTitle=document.createElement("h4");draftTitle.textContent=pendingDeliveryMode?"Registrar entrega pendiente":"Registrar contrato";
    draftForm.append(draftTitle);
    const field=(label,type="text",required=false)=>{
     const el=document.createElement("input");el.type=type;el.placeholder=label;el.setAttribute("aria-label",label);el.required=required;el.maxLength=200;draftForm.append(el);return el;
@@ -3349,13 +3416,16 @@ async function openIndependentModule(id){
    };
    addDetail.onclick=newDetail;newDetail();draftForm.append(addDetail);
    const draftNotes=document.createElement("textarea");draftNotes.placeholder="Observaciones";draftNotes.setAttribute("aria-label","Observaciones de contrato");draftForm.append(draftNotes);
-   const draftButton=document.createElement("button");draftButton.type="submit";draftButton.className="g2";draftButton.textContent="Registrar contrato";draftForm.append(draftButton);
+   const draftButton=document.createElement("button");draftButton.type="submit";draftButton.className="g2";draftButton.textContent=pendingDeliveryMode?"Registrar entrega pendiente":"Registrar contrato";draftForm.append(draftButton);
+   const saveNotice=document.createElement("p");saveNotice.setAttribute("role","alert");saveNotice.className="cln-save-notice-v48";draftForm.append(saveNotice);
+   if(pendingDeliveryMode){const note=document.createElement("p");note.textContent="El inventario, la venta, la prima en el sistema y la comisión se registrarán al entregar. La fecha del contrato se conserva. La ubicación indicada es prevista y se puede cambiar al entregar.";draftForm.insertBefore(note,draftButton);}
 
    // El contrato enlaza IDs verificados: nunca guarda un nombre suelto de vendedor o cliente.
    let integratedPending=null;
    draftForm.onsubmit=async event=>{
     event.preventDefault();
     if(token!==nexusViewEpoch||moduleHub.hidden||draftButton.disabled)return;
+    saveNotice.textContent="";saveNotice.dataset.state="";
     const fullName=clientName.value.trim().replace(/\s+/g," ");
     const duiEntered=clientDui.value.trim();
     const duiDigits=duiEntered.replace(/\D/g,"");
@@ -3405,7 +3475,7 @@ async function openIndependentModule(id){
      status.textContent="El saldo inicial debe ser el total de artículos menos la prima.";return;
     }
     // Un solo envío, sin diálogo de confirmación.
-    draftButton.disabled=true;status.textContent="Comprobando cliente y vendedor…";
+    draftButton.disabled=true;saveNotice.textContent="Comprobando cliente y vendedor…";status.textContent=saveNotice.textContent;
     try{
      if(!window.CLNexusActions)throw Error("Motor de operaciones no disponible");
      const actions=window.CLNexusActions.createNexusActions({client:SB,authorized:()=>!!SB_UID&&!!SB_WID});
@@ -3472,17 +3542,18 @@ async function openIndependentModule(id){
      const integratedPayload=JSON.stringify({p_contrato:params,p_ubicaciones:locationsByItem});
      if(integratedPending&&integratedPending.payload!==integratedPayload)throw Error("Hay una operación anterior no verificada. Consultá el contrato antes de cambiar sus datos.");
      if(!integratedPending)integratedPending={payload:integratedPayload,op:operationId};
-     const {data:result,error:saveError}=await SB.rpc("inv_registrar_contrato_integrado",{p_contrato:params,p_ubicaciones:locationsByItem,p_client_op_id:integratedPending.op});
+     const {data:result,error:saveError}=pendingDeliveryMode?await SB.rpc("cln_guardar_entrega_v48",{p_contrato:params,p_ubicaciones:locationsByItem,p_op:integratedPending.op}):await SB.rpc("inv_registrar_contrato_integrado",{p_contrato:params,p_ubicaciones:locationsByItem,p_client_op_id:integratedPending.op});
      if(token!==nexusViewEpoch||moduleHub.hidden)return;
-     if(saveError||!result?.contrato_id||!result?.venta_id)throw Error(saveError?.message||"Resultado no verificado");
+     if(saveError){if(/^(P0001|22\d{3}|23\d{3})$/.test(String(saveError.code||"")))integratedPending=null;throw Error(saveError.message||"Registro rechazado");}
+     if(pendingDeliveryMode?result?.registrado!==true:(!result?.contrato_id||!result?.venta_id))throw Error("Resultado no verificado");
      integratedPending=null;
-     status.textContent="Contrato de "+fullName+" registrado. Inventario y planilla de "+sellerEntered+" actualizados.";
+     status.textContent=pendingDeliveryMode?"Entrega pendiente registrada para "+fullName+". No se descontaron existencias.":"Contrato de "+fullName+" registrado. Inventario y planilla de "+sellerEntered+" actualizados.";saveNotice.dataset.state="success";saveNotice.textContent=status.textContent;
      confirmForm.reset();clearLoaded();
      draftForm.reset();date.value=new Date().toISOString().slice(0,10);details.replaceChildren();contractLines.length=0;newDetail();
      customerLookup.value="";fillSelect(customer,[],"Buscá un cliente o escribí nombre y DUI");
-     vendorChoice.hidden=true;vendorChoice.replaceChildren();
+     vendorChoice.hidden=true;vendorChoice.replaceChildren();if(pendingDeliveryMode)draftForm.dispatchEvent(new Event("cln-pending-saved"));
     }catch(e){
-     if(token===nexusViewEpoch)status.textContent="Registro no verificado: "+String(e.message||e)+". Buscá el contrato por nombre o DUI antes de reintentar. El cliente o vendedor puede haberse registrado previamente.";
+     if(token===nexusViewEpoch){const reason=String(e.message||e);saveNotice.dataset.state="error";saveNotice.textContent=(integratedPending?"Registro no verificado: ":"No se guardó: ")+reason+(/existencias insuficientes/i.test(reason)?" Revisa Oficina o Bodega. Si debes comprar el artículo, regístralo en Entregas pendientes.":"")+(integratedPending?" Comprueba el registro antes de cambiar los datos.":"");status.textContent=saveNotice.textContent;}
     }finally{draftButton.disabled=false}
    };
    clnHubDetail.append(draftForm);
@@ -3599,18 +3670,19 @@ async function openIndependentModule(id){
    };
    sellerButton.onclick=refreshSellerList;
    clnHubDetail.append(search,searchButton,sellerButton);
-   sectionLayout=[["Contratos",[draftForm]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
+   if(pendingDeliveryMode){for(const node of [customerForm,depositForm,sellerForm,search,searchButton,sellerButton,sellerList])node.remove();const pendingPanel=document.createElement("section");sectionLayout=[["Nueva entrega",[draftForm]],["Consultar entregas",[pendingPanel]]];clnOpenPendingDeliveriesV48(pendingPanel,()=>token===nexusViewEpoch&&!moduleHub.hidden);const reloadPending=()=>clnOpenPendingDeliveriesV48(pendingPanel,()=>token===nexusViewEpoch&&!moduleHub.hidden);draftForm.addEventListener("cln-pending-saved",reloadPending);}else sectionLayout=[["Contratos",[draftForm]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
   }
-  clnHubDetail.append(results);
+  if(!pendingDeliveryMode)clnHubDetail.append(results);
   if(kind==="inventory"){
    renderRows(await nexusReader.list("inventory"),++requestSequence);
   }else{
    results.replaceChildren();
-   status.textContent="Buscá clientes por nombre o DUI desde la sección Clientes.";
+   status.textContent=pendingDeliveryMode?"Registra y consulta entregas pendientes.":"Buscá clientes por nombre o DUI desde la sección Clientes.";
   }
   // Construir la navegación antes de cualquier solicitud opcional de vendedores:
   // si la consulta falla, no deben quedar todos los formularios amontonados.
-  arrangeNexusSections(sectionLayout,token,id==="clnHubSales"?"Ventas":id==="clnHubSellers"?"Vendedores":kind==="contracts"?"Contratos":"Existencias");
+  arrangeNexusSections(sectionLayout,token,pendingDeliveryMode?"Nueva entrega":id==="clnHubSales"?"Ventas":id==="clnHubSellers"?"Vendedores":kind==="contracts"?"Contratos":"Existencias");
+  if(pendingDeliveryMode){const panel=clnHubDetail.querySelectorAll(".cln-subpanel")[1]?.querySelector("section");if(panel)clnOpenPendingDeliveriesV48(panel,()=>token===nexusViewEpoch&&!moduleHub.hidden);}
   if(kind==="inventory"&&refreshEntryRequests)void refreshEntryRequests();
   if(id==="clnHubSellers"&&refreshSellerList)await refreshSellerList();
  }catch(e){
