@@ -1672,23 +1672,37 @@ function clnImportArchiveV43(panel,active,onComplete){
 function clnOpenArchivePaymentsV44(panel,row,active,onBack){
  const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!=null)n.textContent=t;if(cls)n.className=cls;return n;};
  const button=(label,type="button")=>{const b=el("button",label,"g2");b.type=type;return b;};
- const fmt=v=>v==null?"—":new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v));
+ const fmt=v=>v==null||String(v).trim()===""?"—":Number.isFinite(Number(v))?new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v)):String(v);
  const key={p_ruta:row.ruta,p_fila:row.fila,p_col:row.columna};
- const back=button("Cerrar sección de cobros"),heading=el("h4","Saldo y abonos de la tarjeta"),status=el("p"),body=el("div");
- status.setAttribute("role","status");panel.replaceChildren(back,heading,status,body);
- let busy=false,alive=true,historyPage=0,detail=null,pending=null;
+ const back=button("Cerrar sección de cobros"),refresh=button("Actualizar saldo"),heading=el("h4","Saldo y abonos de la tarjeta"),status=el("p"),body=el("div");
+ status.setAttribute("role","status");panel.replaceChildren(back,refresh,heading,status,body);
+ let busy=false,alive=true,historyPage=0,detail=null,pending=null,dirty=false,polling=false,revision=0,timer=null;
  const live=()=>alive&&active()&&panel.isConnected;
- back.onclick=()=>{if(busy)return;if(pending&&!confirm("Hay una operación sin respuesta confirmada. Antes de intentar otro cobro, revisa el historial de esta cuenta. ¿Volver?"))return;alive=false;onBack();};
+ back.onclick=()=>{if(busy)return;if(pending){status.textContent="Verifica el abono pendiente mediante el mismo reintento antes de cerrar.";return;}if(dirty&&!confirm("¿Cerrar sin guardar los datos escritos?"))return;alive=false;if(timer!==null)clearInterval(timer);onBack();};
+ body.addEventListener("input",()=>{dirty=true;});body.addEventListener("change",()=>{dirty=true;});
+ refresh.onclick=()=>{if(busy||pending||!live())return;if(dirty&&!confirm("¿Actualizar y descartar los datos sin guardar?"))return;dirty=false;void load(historyPage);};
+ const stamp=()=>new Intl.DateTimeFormat("es-SV",{timeZone:"America/El_Salvador",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date());
+ async function poll(){
+  if(!live()||busy||polling||dirty||pending||document.visibilityState!=="visible"||!detail)return;
+  polling=true;const rev=revision,page=historyPage;
+  try{const {data,error}=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:page});
+   if(!live()||busy||dirty||pending||revision!==rev||historyPage!==page)return;
+   if(error||!data||!Array.isArray(data.filas)||!Array.isArray(data.cobradores)){status.textContent="Saldo no actualizado. Verifica la conexión.";return;}
+   if(JSON.stringify(detail)!==JSON.stringify(data)){detail=data;draw();}
+   status.textContent="Saldo sincronizado · "+stamp();
+  }catch(e){if(live()&&!busy&&!dirty&&!pending&&revision===rev)status.textContent="Saldo no actualizado. Verifica la conexión.";}
+  finally{polling=false;}
+ }
  const field=(form,label,tag="input",type)=>{const wrap=el("label",label),input=el(tag);if(type)input.type=type;wrap.append(input);form.append(wrap);return input;};
  const validMoney=s=>/^\d{1,12}(\.\d{1,2})?$/.test(s)&&Number.isFinite(Number(s));
  async function load(page=0){
-  if(!live()||busy)return;busy=true;back.disabled=true;status.textContent="Consultando cuenta…";body.replaceChildren();
+  if(!live()||busy||pending)return;busy=true;revision++;back.disabled=refresh.disabled=true;status.textContent="Consultando cuenta…";
   try{
    const {data,error}=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:page});
    if(!live())return;if(error||!data||!Array.isArray(data.filas)||!Array.isArray(data.cobradores))throw Error(error?.message||"Respuesta inválida");
-   detail=data;historyPage=page;draw();status.textContent="";
+   detail=data;historyPage=page;dirty=false;draw();status.textContent="Saldo sincronizado · "+stamp();
   }catch(e){if(live())status.textContent="No se pudo consultar. "+String(e.message||e);}
-  finally{busy=false;if(live())back.disabled=false;}
+  finally{busy=false;if(live())back.disabled=refresh.disabled=false;}
  }
  function draw(){
   const d=detail;body.replaceChildren();
@@ -1706,11 +1720,11 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack){
    form.onsubmit=async e=>{e.preventDefault();if(busy||!live()||!validMoney(amount.value)||Number(amount.value)>Number(amount.max)||!form.checkValidity())return;
     const args={...key,p_saldo:amount.value,p_corte:cut.value,p_referencia:ref.value.trim()};
     if(!confirm("¿Confirmar el saldo real de "+fmt(args.p_saldo)+" al "+args.p_corte+"? Esta acción habilita cobros posteriores al corte y no puede sobrescribirse."))return;
-    busy=true;back.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=true;status.textContent="Confirmando…";
+    busy=true;revision++;back.disabled=refresh.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=true;status.textContent="Confirmando…";
     try{const {data,error}=await SB.rpc("cln_abrir_v44",args);if(!live())return;if(error||data?.confirmado!==true)throw Error(error?.message||"Respuesta no confirmada");}
     catch(e){if(live())status.textContent="No se confirmó la respuesta: "+String(e.message||e)+". Vuelve a consultar antes de repetir.";return;}
-    finally{busy=false;if(live())back.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=false;}
-    if(live())await load();
+    finally{busy=false;if(live())back.disabled=refresh.disabled=save.disabled=amount.disabled=cut.disabled=ref.disabled=false;}
+    if(live()){dirty=false;await load();}
    };
   }else if(d.estado==="activa"){
    body.append(el("p","Fecha de corte: "+d.fecha_corte+". Los abonos deben ser posteriores a esta fecha. Los cobros se integran a planillas con el 10 % de comisión."));
@@ -1718,17 +1732,22 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack){
     const form=el("form",null,"cln-adm-filters"),amount=field(form,"Abono ($)","input","number"),date=field(form,"Fecha","input","date"),worker=field(form,"Cobrador","select"),save=button("Registrar abono","submit");
     amount.min="0.01";amount.step="0.01";amount.max=String(d.saldo_operativo);amount.required=true;date.value=d.hoy;date.max=d.hoy;date.min=new Date(Date.parse(d.fecha_corte+"T12:00:00Z")+86400000).toISOString().slice(0,10);date.required=true;
     const opt=el("option","Seleccionar cobrador");opt.value="";worker.append(opt);worker.required=true;
-    for(const w of d.cobradores){const o=el("option",w.nombre);o.value=w.id;worker.append(o);}form.append(save);body.append(form);
+    for(const w of d.cobradores){const o=el("option",w.nombre);o.value=w.id;worker.append(o);}
+    const preview=el("p");preview.setAttribute("aria-live","polite");
+    const showPreview=()=>{if(!validMoney(amount.value)||Number(amount.value)<=0||Number(amount.value)>Number(d.saldo_operativo)){preview.textContent="Ingresa un abono válido para ver el nuevo saldo.";return;}
+     const cents=Math.round(Number(amount.value)*100),balance=Math.round(Number(d.saldo_operativo)*100);
+     preview.textContent="Saldo después del abono: "+fmt((balance-cents)/100)+" · Comisión del cobrador: "+fmt(Math.round(cents/10)/100);
+    };amount.addEventListener("input",showPreview);showPreview();form.append(preview,save);body.append(form);
     form.onsubmit=async e=>{e.preventDefault();if(!live()||busy)return;
      if(!pending){if(!validMoney(amount.value)||Number(amount.value)<=0||Number(amount.value)>Number(d.saldo_operativo)||date.value<=d.fecha_corte||date.value>d.hoy||!form.checkValidity())return;
       if(!confirm("¿Registrar un abono real de "+fmt(amount.value)+" el "+date.value+"? Generará una comisión del 10 %."))return;
       pending={...key,p_op:crypto.randomUUID(),p_monto:amount.value,p_fecha:date.value,p_cobrador:worker.value};
      }else if(!confirm("¿Reintentar exactamente el mismo abono? Se conservará su identificador para evitar duplicados."))return;
-     busy=true;back.disabled=save.disabled=amount.disabled=date.disabled=worker.disabled=true;status.textContent="Registrando abono…";
+     busy=true;revision++;back.disabled=refresh.disabled=save.disabled=amount.disabled=date.disabled=worker.disabled=true;status.textContent="Registrando abono…";
      try{const {data,error}=await SB.rpc("cln_cobrar_v44",pending);if(!live())return;if(error||data?.registrado!==true)throw Error(error?.message||"Respuesta no confirmada");pending=null;}
      catch(e){if(live()){status.textContent="Operación no confirmada: "+String(e.message||e)+". Reintenta el mismo envío o verifica el historial antes de iniciar otro.";save.textContent="Reintentar mismo abono";}return;}
-     finally{busy=false;if(live()){back.disabled=save.disabled=false;if(!pending)amount.disabled=date.disabled=worker.disabled=false;}}
-     if(live())await load();
+     finally{busy=false;if(live()){back.disabled=save.disabled=false;refresh.disabled=!!pending;if(!pending)amount.disabled=date.disabled=worker.disabled=false;}}
+     if(live()){dirty=false;await load();}
     };
    }else body.append(el("p","No hay una fecha de cobro posterior al corte disponible todavía."));
   }else body.append(el("p","Cuenta liquidada. No admite nuevos abonos."));
@@ -1736,9 +1755,10 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack){
   if(d.filas.length){const table=el("table",null,"cln-adm-table"),wrap=el("div",null,"cln-adm-table-wrap"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["Fecha","Cobrador","Abono","Comisión","Saldo después del registro"]){const th=el("th",label);th.scope="col";head.append(th);}
    for(const p of d.filas){const tr=tb.insertRow();for(const v of [p.fecha,p.cobrador,fmt(p.monto),fmt(p.comision),fmt(p.saldo_resultante)])tr.insertCell().textContent=String(v??"—");}wrap.append(table);body.append(wrap);
   }else body.append(el("p","Sin cobros posteriores al corte."));
-  const pager=el("div",null,"cln-adm-pager"),prev=button("Anterior"),next=button("Siguiente");prev.disabled=historyPage===0;next.disabled=!d.hay_mas;prev.onclick=()=>{if(!pending)void load(historyPage-1);};next.onclick=()=>{if(!pending)void load(historyPage+1);};pager.append(prev,el("span","Página "+(historyPage+1)),next);body.append(pager);
+  const pager=el("div",null,"cln-adm-pager"),prev=button("Anterior"),next=button("Siguiente");prev.disabled=historyPage===0;next.disabled=!d.hay_mas;prev.onclick=()=>{if(!pending&&!dirty)void load(historyPage-1);else status.textContent="Guarda o descarta los datos escritos antes de cambiar de página.";};next.onclick=()=>{if(!pending&&!dirty)void load(historyPage+1);else status.textContent="Guarda o descarta los datos escritos antes de cambiar de página.";};pager.append(prev,el("span","Página "+(historyPage+1)),next);body.append(pager);
  }
  void load();
+ timer=setInterval(()=>{if(!live()){clearInterval(timer);return;}void poll();},15000);
 }
 
 function clnOpenHistoricalRoutes(panel,active,initialQuery=""){
