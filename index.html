@@ -2098,6 +2098,23 @@ async function clnSearchRouteClientsV41(client,term,range,active){
 }
 
 
+function clnOpenSellerDepositsV51(panel,active,range,personId){
+ const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
+ const btn=t=>{const n=el("button",t);n.type="button";n.className="g2";return n;};
+ const money=v=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v)||0);
+ const heading=el("h4","Primas correspondientes al vendedor"),note=el("p","Ventas individuales con prima de $40 o más. No se suman otra vez al pago de comisiones. Recibida indica el estado de la prima del contrato, no una liquidación salarial.");
+ const status=el("p"),body=el("div"),refresh=btn("Actualizar primas"),prev=btn("Anterior"),next=btn("Siguiente"),pager=el("div");
+ status.setAttribute("role","status");pager.className="cln-adm-pager";pager.append(prev,next);panel.append(heading,note,refresh,status,body,pager);
+ let page=0,busy=false,more=false;
+ async function load(){if(!active()||busy)return;busy=true;refresh.disabled=prev.disabled=next.disabled=true;status.textContent="Consultando…";
+ try{const {data,error}=await SB.rpc("cln_primas_v51",{p_persona:personId,p_desde:range.from,p_hasta:range.to,p_pagina:page});if(!active())return;if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta inválida");
+ body.replaceChildren();more=!!data.hay_mas;status.textContent="Primas recibidas: "+money(data.recibidas)+" · Primas pendientes: "+money(data.pendientes);
+ for(const row of data.filas){const card=el("article");card.className="cln-item-card";const cancelled=row.estado_contrato!=="confirmado"||row.estado_venta!=="registrada";card.append(el("strong",row.cliente+" · "+money(row.prima)),el("small",row.fecha+" · Venta: "+money(row.venta)+" · "+(cancelled?"Anulada / requiere conciliación":row.estado)));body.append(card);}
+ if(!data.filas.length)body.append(el("p","Sin primas de esta clase en el período."));
+ }catch(e){if(active())status.textContent="No se pudo consultar: "+String(e.message||e);}finally{busy=false;if(active()){refresh.disabled=false;prev.disabled=page===0;next.disabled=!more;}}}
+ refresh.onclick=()=>void load();prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};next.onclick=()=>{if(!busy&&more){page++;void load();}};void load();
+}
+
 function clnOpenSupervisorReportV50(panel,active,range){
  const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
  const btn=t=>{const n=el("button",t);n.type="button";n.className="g2";return n;};
@@ -2217,6 +2234,7 @@ function clnOpenAdministrativeProjection(id,token,status){
   const period=document.createElement("p");period.textContent="Período: "+range.from+" a "+range.to;detailPanel.append(period);
   const contribution=document.createElement("p");contribution.textContent="Ventas confirmadas: "+(row.ventas_confirmadas==null?"—":money.format(Number(row.ventas_confirmadas)))+" · Comisión registrada: "+(row.comision_registrada==null?"—":money.format(Number(row.comision_registrada)));detailPanel.append(contribution);
   if(row.vendedor==="Mauricio Solórzano"){const supervision=document.createElement("section");supervision.className="cln-adm-detail";detailPanel.append(supervision);clnOpenSupervisorReportV50(supervision,valid,range);}
+  if(row.estado_laboral==="actual"&&row.cargo_actual==="vendedor"){const retained=document.createElement("section");retained.className="cln-adm-detail";detailPanel.append(retained);clnOpenSellerDepositsV51(retained,valid,range,row.persona_id);}
   const single=document.createElement("section");single.className="cln-single-payroll";detailPanel.append(single);
   clnOpenPayrollDraft(single,valid,row.vendedor,row.comision_registrada,row.persona_id,range,row);
  }
@@ -3421,7 +3439,12 @@ async function openIndependentModule(id){
    const depositCheckbox=document.createElement("input");depositCheckbox.type="checkbox";depositReceived.append(depositCheckbox,document.createTextNode(" Prima recibida"));draftForm.append(depositReceived);
    const detailsTitle=document.createElement("h5");detailsTitle.textContent="Artículos del contrato";draftForm.append(detailsTitle);
    const details=document.createElement("div");draftForm.append(details);
-   const contractLines=[];const recalcContractCommission=()=>{let total=0,previous=0,bonus=0;for(const line of contractLines){const price=Number(line.price.value),qty=Number(line.qty.value);if(line.item.value&&line.price.value!==""&&Number.isFinite(price)&&Number.isInteger(qty)&&qty>0&&price>=0){total+=Math.round(price*100)*qty;bonus+=clnBatteryBonusCents(inventory.find(x=>String(x.id)===line.item.value)?.nombre,qty);}const next=Math.round(total*9/100)+bonus;line.lineCommission.value=((next-previous)/100).toFixed(2);previous=next;}commission.value=(previous/100).toFixed(2);};
+   const contractLines=[];const commissionNote=document.createElement("small");commissionNote.className="cln-field-helper";draftForm.insertBefore(commissionNote,depositReceived);
+   const recalcContractCommission=()=>{let total=0,previous=0,bonus=0;const validLines=contractLines.filter(line=>line.item.value&&Number.isInteger(Number(line.qty.value))&&Number(line.qty.value)>0&&line.price.value!==""&&Number.isFinite(Number(line.price.value))&&Number(line.price.value)>=0);const units=validLines.reduce((sum,line)=>sum+Number(line.qty.value),0);const onlyDeposit=units===1&&Number(deposit.value)>=40;
+    for(const line of contractLines){const price=Number(line.price.value),qty=Number(line.qty.value);if(validLines.includes(line)){total+=Math.round(price*100)*qty;bonus+=clnBatteryBonusCents(inventory.find(x=>String(x.id)===line.item.value)?.nombre,qty);}const next=onlyDeposit?0:Math.round(total*9/100)+bonus;line.lineCommission.value=((next-previous)/100).toFixed(2);previous=next;}commission.value=(previous/100).toFixed(2);
+    commissionNote.textContent=onlyDeposit?"Venta individual: prima para el vendedor, sin comisión adicional ni bonos.":units>1?"Combo: 9 % más bonos de batería aplicables, sin importar la prima.":"Comisión de venta: 9 % más bonos aplicables.";if(supervisor.value)commissionNote.textContent+=" Supervisión de Mauricio: $"+(Math.round(total/100)/100).toFixed(2)+", independiente de la prima.";
+   };
+   deposit.addEventListener("input",recalcContractCommission);supervisor.addEventListener("change",recalcContractCommission);
    // Catálogo accesible para admin y secretaria sin exponer existencias administrativas.
    const inventory=await nexusReader.list("contractInventory");
    const stockResult=await SB.rpc("cln_existencias_contratos_v49");
