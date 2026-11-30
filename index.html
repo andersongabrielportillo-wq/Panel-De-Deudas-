@@ -3433,27 +3433,27 @@ async function openIndependentModule(id){
     const selectedCustomerId=customer.value;
     const comparable=name=>clnNormalizeLookup(name).replace(/\s+/g," ");
     if(fullName.length<2||fullName.length>200){
-     status.textContent="Escribí el nombre completo del cliente.";clientName.focus();return;
+     saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Escribí el nombre completo del cliente.";clientName.focus();return;
     }
     if(!/^(?:[0-9]{9}|[0-9]{8}-[0-9])$/.test(duiEntered)||duiDigits.length!==9){
-     status.textContent="Ingresá el DUI completo de 9 dígitos (########-#).";clientDui.focus();return;
+     saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Ingresá el DUI completo de 9 dígitos (########-#).";clientDui.focus();return;
     }
     if(sellerEntered.length<2||sellerEntered.length>200){
-     status.textContent="Escribí el nombre completo del vendedor.";vendor.focus();return;
+     saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Escribí el nombre completo del vendedor.";vendor.focus();return;
     }
-    recalcContractCommission();if(!contractSellers.some(item=>comparable(item.nombre)===comparable(sellerEntered))){status.textContent="Elegí un vendedor actual del catálogo.";vendor.focus();return;}
+    recalcContractCommission();if(!contractSellers.some(item=>comparable(item.nombre)===comparable(sellerEntered))){saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Elegí un vendedor actual del catálogo.";vendor.focus();return;}
     const contractDetails=contractLines.map(line=>({
      item_id:line.item.value,cantidad:Number(line.qty.value),
      precio_credito_unitario:Number(line.price.value),comision_linea:Number(line.lineCommission.value)
     }));
     if(!contractDetails.length||contractDetails.some(line=>!line.item_id||!Number.isInteger(line.cantidad)||line.cantidad<=0||![line.precio_credito_unitario,line.comision_linea].every(v=>Number.isFinite(v)&&v>=0))){
-     status.textContent="Revisá artículos, cantidades y precios.";return;
+     saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Revisá artículos, cantidades y precios.";return;
     }
     const locationsByItem=Object.create(null);
-    for(const line of contractLines){const id=line.item.value,location=Number(line.location.value);if(![1,2].includes(location)){status.textContent="Elegí Oficina o Bodega para cada artículo.";line.location.focus();return;}if(locationsByItem[id]&&locationsByItem[id]!==location){status.textContent="Por ahora las líneas del mismo artículo deben salir de una misma ubicación.";return;}locationsByItem[id]=location;}
-    if(modality.value==="credito"&&!clnRouteInfoV42(route.value).active){status.textContent="Seleccioná una de las 14 rutas activas para la venta a crédito.";return;}
+    for(const line of contractLines){const id=line.item.value,location=Number(line.location.value);if(![1,2].includes(location)){status.textContent="Elegí Oficina o Bodega para cada artículo.";line.location.focus();return;}if(locationsByItem[id]&&locationsByItem[id]!==location){saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Por ahora las líneas del mismo artículo deben salir de una misma ubicación.";return;}locationsByItem[id]=location;}
+    if(modality.value==="credito"&&!clnRouteInfoV42(route.value).active){saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Seleccioná una de las 14 rutas activas para la venta a crédito.";return;}
     if(!date.value){
-     status.textContent="Falta la fecha del contrato.";return;
+     saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Falta la fecha del contrato.";return;
     }
     const params={
      p_numero:null,p_cliente_id:null,p_vendedor_id:null,p_fecha:date.value,
@@ -3466,13 +3466,13 @@ async function openIndependentModule(id){
      p_prima_recibida:depositCheckbox.checked,p_detalles:contractDetails,
      p_observaciones:draftNotes.value.trim(),p_direccion_contrato:contractAddress.value.trim(),p_referencias_contrato:refInputs.map(ref=>({nombre:ref.nombre.value.trim(),parentesco:ref.parentesco.value.trim(),telefono:ref.telefono.value.trim()})).filter(ref=>ref.nombre||ref.parentesco||ref.telefono)
     };
-    if(params.p_direccion_contrato.length>1000||params.p_referencias_contrato.some(ref=>ref.nombre.length<2)){status.textContent="Completá el nombre de cada referencia que ingresaste.";return;}
+    if(params.p_direccion_contrato.length>1000||params.p_referencias_contrato.some(ref=>ref.nombre.length<2)){saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Completá el nombre de cada referencia que ingresaste.";return;}
     const total=contractDetails.reduce((sum,item)=>sum+item.cantidad*item.precio_credito_unitario,0);
     if(!Number.isFinite(total)||total>999999999999.99||params.p_prima>total){
-     status.textContent="La prima no puede superar el valor total de los artículos.";return;
+     saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="La prima no puede superar el valor total de los artículos.";return;
     }
     if(params.p_saldo_inicial!==null&&Math.abs(params.p_saldo_inicial-(total-params.p_prima))>0.009){
-     status.textContent="El saldo inicial debe ser el total de artículos menos la prima.";return;
+     saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="El saldo inicial debe ser el total de artículos menos la prima.";return;
     }
     // Un solo envío, sin diálogo de confirmación.
     draftButton.disabled=true;saveNotice.textContent="Comprobando cliente y vendedor…";status.textContent=saveNotice.textContent;
@@ -3670,7 +3670,7 @@ async function openIndependentModule(id){
    };
    sellerButton.onclick=refreshSellerList;
    clnHubDetail.append(search,searchButton,sellerButton);
-   if(pendingDeliveryMode){for(const node of [customerForm,depositForm,sellerForm,search,searchButton,sellerButton,sellerList])node.remove();const pendingPanel=document.createElement("section");sectionLayout=[["Nueva entrega",[draftForm]],["Consultar entregas",[pendingPanel]]];clnOpenPendingDeliveriesV48(pendingPanel,()=>token===nexusViewEpoch&&!moduleHub.hidden);const reloadPending=()=>clnOpenPendingDeliveriesV48(pendingPanel,()=>token===nexusViewEpoch&&!moduleHub.hidden);draftForm.addEventListener("cln-pending-saved",reloadPending);}else sectionLayout=[["Contratos",[draftForm]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
+   if(pendingDeliveryMode){for(const node of [customerForm,depositForm,sellerForm,search,searchButton,sellerButton,sellerList])node.remove();const pendingPanel=document.createElement("section");sectionLayout=[["Nueva entrega",[draftForm]],["Consultar entregas",[pendingPanel]]];const reloadPending=()=>clnOpenPendingDeliveriesV48(pendingPanel,()=>token===nexusViewEpoch&&!moduleHub.hidden);draftForm.addEventListener("cln-pending-saved",reloadPending);}else sectionLayout=[["Contratos",[draftForm]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
   }
   if(!pendingDeliveryMode)clnHubDetail.append(results);
   if(kind==="inventory"){
