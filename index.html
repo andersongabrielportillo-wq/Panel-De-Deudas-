@@ -3257,7 +3257,7 @@ async function openIndependentModule(id){
    // IDs reales ocultos en pantalla: solo se elige el contrato por nombre, DUI o número.
    function makeContractLookup(mode,onPick){
     const wrapper=document.createElement("div");wrapper.className="cln-contract-picker";
-    const label=document.createElement("label");label.textContent=mode==="borrador"?"Buscar contrato borrador":"Buscar contrato para registrar prima";
+    const label=document.createElement("label");label.textContent=mode==="borrador"?"Buscar contrato borrador":mode==="editar"?"Buscar contrato registrado":"Buscar contrato para registrar prima";
     const field=document.createElement("input");field.type="search";field.maxLength=100;field.autocomplete="off";
     field.placeholder="Nombre o DUI del cliente";field.setAttribute("aria-label",label.textContent);
     const find=document.createElement("button");find.type="button";find.className="g2";find.textContent="Buscar contratos";
@@ -3279,7 +3279,7 @@ async function openIndependentModule(id){
       if(response.error)throw Error(response.error.message||"Consulta denegada");
       const rows=Array.isArray(response.data)?response.data:[];
       found=rows.filter(row=>mode==="borrador"?row.estado==="borrador":
-       row.estado!=="anulado"&&row.prima_estado==="pendiente");
+       mode==="editar"?row.estado==="confirmado":row.estado!=="anulado"&&row.prima_estado==="pendiente");
       const blank=document.createElement("option");blank.value="";blank.textContent="Elegí el contrato";choices.append(blank);
       for(const row of found){
        const opt=document.createElement("option");opt.value=row.id;
@@ -3290,7 +3290,7 @@ async function openIndependentModule(id){
       }
       choices.hidden=!found.length;
       hint.textContent=found.length?found.length+" contrato(s) encontrados. Elegí el correcto.":
-       "No hay contratos "+(mode==="borrador"?"en borrador":"con prima pendiente")+" para esta búsqueda.";
+       "No hay contratos "+(mode==="borrador"?"en borrador":mode==="editar"?"confirmados":"con prima pendiente")+" para esta búsqueda.";
      }catch(error){
       if(sequence===epoch&&token===nexusViewEpoch)hint.textContent="No se pudieron buscar contratos: "+String(error.message||error);
      }finally{find.disabled=false}
@@ -3308,6 +3308,41 @@ async function openIndependentModule(id){
     return {element:wrapper,reset:()=>{if(timer)clearTimeout(timer);field.value="";resetResults();hint.textContent="Escribí al menos 3 caracteres y elegí el contrato correcto."}};
    }
 
+   const editor=document.createElement("section"),editStatus=document.createElement("p"),editForm=document.createElement("form");
+   editForm.className="cln-adm-filters";editForm.hidden=true;editStatus.setAttribute("role","status");
+   let editing=null,editEpoch=0,editPending=null;
+   const editFields={};
+   function addEdit(key,label,options,max=200){
+    const wrap=document.createElement("label");wrap.textContent=label;const ctrl=document.createElement(options?"select":key==="direccion"||key==="observaciones"?"textarea":"input");
+    if(options){for(const [value,text] of options){const opt=document.createElement("option");opt.value=value;opt.textContent=text;ctrl.append(opt);}}else{ctrl.maxLength=max;if(key==="telefono")ctrl.type="tel";}
+    wrap.append(ctrl);editForm.append(wrap);editFields[key]=ctrl;
+   }
+   addEdit("nombre","Nombre del cliente (todas sus tarjetas)",null,200);addEdit("dui","DUI (todas sus tarjetas)",null,10);addEdit("telefono","Teléfono (todas sus tarjetas)",null,24);
+   addEdit("direccion","Dirección de este contrato",null,1000);addEdit("ruta","Ruta",[["","Sin ruta"],...CLN_ACTIVE_ROUTES_V42]);
+   addEdit("frecuencia","Frecuencia",[["","Sin frecuencia"],["semanal","Semanal"],["quincenal","Quincenal"],["mensual","Mensual"]]);
+   addEdit("plan","Plan",[["normal","Normal"],["3_pagos","3 pagos"],["6_pagos","6 pagos"]]);addEdit("dia_cobro","Día de cobro",null,100);addEdit("observaciones","Observaciones",null,1000);
+   const reasonLabel=document.createElement("label");reasonLabel.textContent="Motivo del cambio";const editReason=document.createElement("input");editReason.required=true;editReason.minLength=3;editReason.maxLength=300;reasonLabel.append(editReason);editForm.append(reasonLabel);
+   const saveEdit=document.createElement("button");saveEdit.type="submit";saveEdit.className="g2";saveEdit.textContent="Guardar cambios";editForm.append(saveEdit);
+   const editNote=document.createElement("p");editNote.textContent="Nombre, DUI y teléfono actualizan la ficha común del cliente. Dirección, ruta y plan corresponden al contrato seleccionado. Precio, artículos, prima, vendedor y fecha de venta requieren ajustes financieros separados.";
+   const picker=makeContractLookup("editar",async row=>{
+    const n=++editEpoch;editing=null;editPending=null;editForm.hidden=true;if(!row)return;
+    editStatus.textContent="Consultando contrato…";
+    try{const {data,error}=await SB.rpc("cln_editar_contrato_v53",{p_id:row.id});if(n!==editEpoch||token!==nexusViewEpoch||moduleHub.hidden)return;if(error||!data?.datos||!data.revision)throw Error(error?.message||"Consulta inválida");editing={id:row.id,...data};
+     for(const [k,ctrl] of Object.entries(editFields)){const val=String(data.datos[k]??"");if(ctrl.tagName==="SELECT"&&![...ctrl.options].some(x=>x.value===val)){const o=document.createElement("option");o.value=val;o.textContent=val;ctrl.append(o);}ctrl.value=val;ctrl.disabled=false;}
+     editReason.value="";editReason.disabled=false;saveEdit.disabled=false;editForm.hidden=false;editStatus.textContent="Contrato listo para editar.";
+    }catch(e){if(n===editEpoch)editStatus.textContent="No se pudo consultar: "+String(e.message||e);}
+   });
+   editor.append(editNote,picker.element,editStatus,editForm);
+   editForm.onsubmit=async ev=>{
+    ev.preventDefault();if(!editing||saveEdit.disabled||token!==nexusViewEpoch||moduleHub.hidden)return;
+    if(!editPending){const changes={};for(const [k,ctrl] of Object.entries(editFields)){if(ctrl.value.trim()!==String(editing.datos[k]??"").trim())changes[k]=ctrl.value.trim();}if(!Object.keys(changes).length){editStatus.textContent="No hay cambios.";return;}
+    if(editReason.value.trim().length<3||!confirm("¿Guardar cambios en el contrato? Los datos del cliente se reflejarán en sus otras tarjetas."))return;
+    editPending={p_id:editing.id,p_esperado:editing.revision,p_cambios:changes,p_motivo:editReason.value.trim(),p_op:crypto.randomUUID()};}
+    const n=editEpoch;saveEdit.disabled=true;for(const ctrl of Object.values(editFields))ctrl.disabled=true;editReason.disabled=true;
+    try{const {data,error}=await SB.rpc("cln_editar_contrato_v53",editPending);if(n!==editEpoch||token!==nexusViewEpoch||moduleHub.hidden)return;if(error||data?.guardado!==true)throw Error(error?.message||"No confirmado");editPending=null;editing={id:editing.id,...data};for(const [k,ctrl] of Object.entries(editFields))ctrl.value=String(data.datos[k]??"");editReason.value="";editStatus.textContent="Cambios guardados. La tarjeta consulta estos mismos datos al abrirla."; }
+    catch(e){if(n===editEpoch){editStatus.textContent="Guardado no confirmado: "+String(e.message||e)+". Reintenta el mismo envío o vuelve a buscar el contrato para verificar.";}}
+    finally{if(n===editEpoch){saveEdit.disabled=false;saveEdit.textContent=editPending?"Reintentar guardado":"Guardar cambios";if(!editPending){for(const ctrl of Object.values(editFields))ctrl.disabled=false;editReason.disabled=false;}}}
+   };
    const sellerForm=document.createElement("form");
    const sellerName=document.createElement("input");sellerName.required=true;sellerName.maxLength=120;sellerName.placeholder="Nombre del nuevo vendedor";sellerName.setAttribute("aria-label","Nombre del vendedor");
    const sellerSubmit=document.createElement("button");sellerSubmit.type="submit";sellerSubmit.className="g2";sellerSubmit.textContent="Registrar vendedor";
@@ -3925,7 +3960,7 @@ async function openIndependentModule(id){
    };
    sellerButton.onclick=refreshSellerList;
    clnHubDetail.append(search,searchButton,sellerButton);
-   if(pendingDeliveryMode){for(const node of [customerForm,depositForm,sellerForm,search,searchButton,sellerButton,sellerList])node.remove();const pendingPanel=document.createElement("section");sectionLayout=[["Nueva entrega",[draftForm]],["Consultar entregas",[pendingPanel]]];const reloadPending=()=>clnOpenPendingDeliveriesV48(pendingPanel,()=>token===nexusViewEpoch&&!moduleHub.hidden);draftForm.addEventListener("cln-pending-saved",reloadPending);}else sectionLayout=[["Contratos",[draftForm]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
+   if(pendingDeliveryMode){for(const node of [customerForm,depositForm,sellerForm,search,searchButton,sellerButton,sellerList])node.remove();const pendingPanel=document.createElement("section");sectionLayout=[["Nueva entrega",[draftForm]],["Consultar entregas",[pendingPanel]]];const reloadPending=()=>clnOpenPendingDeliveriesV48(pendingPanel,()=>token===nexusViewEpoch&&!moduleHub.hidden);draftForm.addEventListener("cln-pending-saved",reloadPending);}else sectionLayout=[["Contratos",[draftForm]],["Editar contrato",[editor]],["Clientes",[customerForm,search,searchButton,results]],["Primas",[depositForm]],["Vendedores",[sellerForm,sellerButton,sellerList]]];
   }
   if(!pendingDeliveryMode)clnHubDetail.append(results);
   if(kind==="inventory"){
