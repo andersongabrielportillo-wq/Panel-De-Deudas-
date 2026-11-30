@@ -3478,6 +3478,7 @@ async function openIndependentModule(id){
    const clientDui=field("DUI del cliente (########-#)","text",true);
    clientDui.maxLength=10;clientDui.inputMode="numeric";
    clientDui.pattern="[0-9]{9}|[0-9]{8}-[0-9]";
+   const clientPhone=field("Teléfono del cliente nuevo","tel");clientPhone.maxLength=24;clientPhone.autocomplete="tel";const phoneHelp=document.createElement("small");phoneHelp.className="cln-field-helper";phoneHelp.textContent="Si el cliente ya existe, se conserva el teléfono registrado en su ficha.";draftForm.append(phoneHelp);
    const addressLabel=document.createElement("label");addressLabel.textContent="Dirección del cliente";
    const contractAddress=document.createElement("textarea");contractAddress.placeholder="Dirección completa indicada en el contrato";contractAddress.maxLength=1000;contractAddress.rows=2;contractAddress.setAttribute("aria-label","Dirección del contrato");addressLabel.append(contractAddress);draftForm.append(addressLabel);
    const refTitle=document.createElement("h5");refTitle.textContent="Referencias familiares o conocidos";draftForm.append(refTitle);
@@ -3619,7 +3620,7 @@ async function openIndependentModule(id){
    let integratedPending=null;
    const draftKey=id==="clnHubPendingDeliveries"?"entregas":"contratos";
    const draftOwner=SB_UID;
-   const fixedDraftControls=[clientName,clientDui,contractAddress,...refInputs.flatMap(r=>[r.nombre,r.parentesco,r.telefono]),customerLookup,vendor,date,modality,frequency,plan,installment,initialBalance,planDate,route,collectionDay,alternate,deposit,depositCheckbox,draftNotes,supervisor];
+   const fixedDraftControls=[clientName,clientDui,contractAddress,...refInputs.flatMap(r=>[r.nombre,r.parentesco,r.telefono]),customerLookup,vendor,date,modality,frequency,plan,installment,initialBalance,planDate,route,collectionDay,alternate,deposit,depositCheckbox,draftNotes,supervisor,clientPhone];
    const captureDraft=()=>{
     if(SB_UID!==draftOwner||!draftForm.isConnected)return;
     clnDraftsV49.set(draftKey,{uid:draftOwner,fields:fixedDraftControls.map(c=>c.type==="checkbox"?c.checked:c.value),lines:contractLines.map(l=>({item:l.item.value,query:l.wrap.querySelector(".cln-article-search")?.value||"",qty:l.qty.value,price:l.price.value})),pending:integratedPending});
@@ -3712,7 +3713,7 @@ async function openIndependentModule(id){
       try{
        const createdId=await actions.execute("createClient",{
         p_nombre:fullName,p_dui:duiDigits,p_direccion:params.p_direccion_contrato,p_ubicacion:"",
-        p_telefono:"",p_vivienda:null,p_lugar_trabajo:"",
+        p_telefono:clientPhone.value.trim(),p_vivienda:null,p_lugar_trabajo:"",
         p_telefono_trabajo:"",p_referencias:params.p_referencias_contrato
        });
        matchingClient={id:String(createdId),nombre:fullName};
@@ -3726,6 +3727,7 @@ async function openIndependentModule(id){
       if(token!==nexusViewEpoch||moduleHub.hidden)throw Error("La sesión cambió después de registrar el cliente. Comprobá el estado antes de reintentar.");
      }
      params.p_cliente_id=matchingClient.id;
+     if(clientPhone.value.trim()&&matchingClient.id){const {data:profile,error:profileError}=await SB.rpc("inv_ficha_cliente",{p_cliente_id:matchingClient.id});if(profileError||!profile)throw Error("No se pudo verificar el teléfono del cliente.");if(token!==nexusViewEpoch||moduleHub.hidden)throw Error("La sesión o el módulo cambió.");if(String(profile.telefono??"").replace(/\D/g,"")!==clientPhone.value.replace(/\D/g,""))throw Error("El teléfono escrito no coincide con la ficha del cliente existente. El contrato no se guardó; conserva el teléfono de la ficha o actualízalo mediante el procedimiento autorizado.");}
      status.textContent="Comprobando vendedor "+sellerEntered+"…";
      contractSellers=await nexusReader.list("contractSellers");
      if(token!==nexusViewEpoch||moduleHub.hidden)throw Error("La sesión o el módulo cambió; comprobá el registro.");
