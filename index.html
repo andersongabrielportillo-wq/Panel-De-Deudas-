@@ -1794,16 +1794,33 @@ function clnDueV52(fecha,total,prima){
  const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
  target.setUTCDate(Math.min(d,last));return target.toISOString().slice(0,10);
 }
-function clnHistoricalDueV52(data){
+function clnHistoricalDateV52(value){
+ const raw=String(value??"").trim();let fecha="";
+ if(/^\d{5}(?:\.0+)?$/.test(raw)&&Number(raw)>=30000&&Number(raw)<=80000)fecha=new Date(Date.UTC(1899,11,30)+Number(raw)*86400000).toISOString().slice(0,10);
+ else if(/^\d{4}-\d{2}-\d{2}$/.test(raw))fecha=raw;
+ if(!fecha)return "";
+ const d=new Date(fecha+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===fecha?fecha:"";
+}
+function clnHistoricalCutoffV52(today){
+ if(!today){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"America/El_Salvador",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());today=["year","month","day"].map(k=>p.find(x=>x.type===k).value).join("-");}
+ if(!clnHistoricalDateV52(today))return "";
+ const [y,m,d]=today.split("-").map(Number);
+ const last=new Date(Date.UTC(y-2,m,0)).getUTCDate();
+ return new Date(Date.UTC(y-2,m-1,Math.min(d,last))).toISOString().slice(0,10);
+}
+function clnHistoricalDueV52(data,today){
  const parse=v=>{const s=String(v??"").trim();return /^\d{1,12}(?:\.\d{1,2})?$/.test(s)?Number(s):null;};
  const total=parse(data.valor);
  const rows=Array.isArray(data.filas)?data.filas:[];
  const marked=rows.filter(x=>String(x.cobrador??"").trim().toUpperCase()==="PRIMA");
  if(marked.length!==1||total===null)return null;
- const p=marked[0],prima=parse(p.abono),raw=String(p.fecha??"").trim();let fecha="";
- if(/^\d{5}(?:\.0+)?$/.test(raw)&&Number(raw)>=30000&&Number(raw)<=80000)fecha=new Date(Date.UTC(1899,11,30)+Number(raw)*86400000).toISOString().slice(0,10);
- else if(/^\d{4}-\d{2}-\d{2}$/.test(raw))fecha=raw;
- if(prima===null||prima>total||!fecha)return null;
+ const p=marked[0],prima=parse(p.abono),fecha=clnHistoricalDateV52(p.fecha);
+ const cutoff=clnHistoricalCutoffV52(today);
+ if(prima===null||prima>total||!fecha||!cutoff||fecha<cutoff)return null;
+ // Any older dated event overrides the prima proxy. Unknown nonempty dates
+ // are left for reference, not used to enrich the historical card.
+ if(rows.some(x=>{const raw=String(x.fecha??"").trim();const d=clnHistoricalDateV52(raw);return raw!==""&&(!d||d<cutoff);}))return null;
+ if(today&&fecha>today)return null;
  const vence=clnDueV52(fecha,total,prima);return vence?{fecha,prima,total,vence}:null;
 }
 function clnCardHeaderV52(parent,data){
@@ -1856,7 +1873,7 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  p.textContent="RUTA: "+clnRouteInfoV42(data.ruta).label+" ("+(clnRouteInfoV42(data.ruta).active?"Activa":"Archivo histórico")+") · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
  const original=document.createElement("table");original.className="cln-adm-table cln-card-v52";const originalBody=original.createTBody();
  const addOriginal=(label,value)=>{const tr=originalBody.insertRow(),cell=tr.insertCell();const tag=document.createElement("small");tag.textContent=label;const val=document.createElement("strong");val.textContent=String(value??"Sin dato");cell.append(tag,val);};
- addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);const estimate=clnHistoricalDueV52(data);addOriginal("Vencimiento estimado (no confirmado)",estimate?estimate.vence:"Pendiente de verificar");if(estimate){addOriginal("Base de cálculo","Fecha de prima: "+estimate.fecha+" · Prima: $"+estimate.prima.toFixed(2)+" · No necesariamente coincide con fecha de venta");}
+ addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);const estimate=row.origen==="excel_v43"&&row.estado==="historica_activa"?clnHistoricalDueV52(data):null;if(estimate){addOriginal("Vencimiento estimado (no confirmado)",estimate.vence);addOriginal("Base de cálculo","Fecha de prima: "+estimate.fecha+" · Prima: $"+estimate.prima.toFixed(2)+" · No necesariamente coincide con fecha de venta");}
  if(Array.isArray(data.encabezados)){for(const value of data.encabezados){if(typeof value==="string"&&value.trim())addOriginal("Encabezado original del Excel",value);}}
  p.after(original);
  
