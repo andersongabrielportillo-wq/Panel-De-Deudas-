@@ -119,7 +119,6 @@ details.box summary{cursor:pointer;font-weight:600;font-size:14.5px}details.box[
  </header>
  <dialog id="clnMenuDrawer" aria-labelledby="clnMenuTitle"><div class="cln-drawer-header"><h3 id="clnMenuTitle">Módulos</h3><button type="button" class="g2" id="clnMenuClose" aria-label="Cerrar menú" autofocus>×</button></div><nav id="clnModuleChoices" aria-label="Secciones de CL Nexus">
   <button class="g2 cln-tab" type="button" id="clnHubInventory">Inventario</button>
-  <button class="g2 cln-tab" type="button" id="clnHubSales">Ventas</button>
   <button class="g2 cln-tab" type="button" id="clnHubContracts">Contratos</button>
   <button class="g2 cln-tab" type="button" id="clnHubPendingDeliveries">Entregas pendientes</button>
   <button class="g2 cln-tab" type="button" id="clnHubSellers">Vendedores</button>
@@ -809,7 +808,7 @@ setInterval(async()=>{const controller=debtController;if(debtVerifyBusy||!APP_RE
 const debtScreen=document.getElementById("debtUnlockScreen");
 const moduleHub=document.getElementById("clnModuleHub");
 function showModuleHub(yes){
- if(yes){document.getElementById("clnHubDetail").replaceChildren();document.getElementById("clnHubStatus").textContent=""}
+ if(yes){clnRememberDraftV49();document.getElementById("clnHubDetail").replaceChildren();document.getElementById("clnHubStatus").textContent=""}
  moduleHub.hidden=!yes;moduleHub.inert=!yes;
  if(yes){
   hidePrivate();debtScreen.hidden=true;debtScreen.inert=true;gate(false);
@@ -1074,7 +1073,6 @@ window.addEventListener("afterprint",()=>document.getElementById("clnPrintableIn
 // is shown without mounting or reading the private Deudas application.
 const clnHubViews=Object.freeze({
  clnHubInventory:{title:"Inventario",description:"Consultá tus existencias y gestioná entradas, traslados y artículos."},
- clnHubSales:{title:"Ventas",description:"Registrá ventas con búsqueda rápida de artículos y selección de vendedor."},
  clnHubContracts:{title:"Contratos",description:"Creá contratos, asigná clientes y vendedores, y administrá primas."},
  clnHubPendingDeliveries:{title:"Entregas pendientes",description:"Registrá pedidos sin descontar existencias. Completá la venta cuando entregues los artículos."},
  clnHubSellers:{title:"Vendedores",description:"Registrá y consultá los vendedores disponibles en CL Nexus."},
@@ -1085,6 +1083,9 @@ const clnHubViews=Object.freeze({
 });
 const clnHubDetail=document.getElementById("clnHubDetail");
 let nexusReader=null,nexusViewEpoch=0;
+const clnDraftsV49=new Map();let clnDraftCaptureV49=null;
+function clnRememberDraftV49(){if(clnDraftCaptureV49)clnDraftCaptureV49();clnDraftCaptureV49=null;}
+function clnClearDraftsV49(){clnDraftCaptureV49=null;clnDraftsV49.clear();}
 
 let clnPickerCounter=0;
 function clnNormalizeLookup(value){
@@ -1110,10 +1111,11 @@ function clnEnhanceArticleSearch(container){
   suggestions.className="cln-article-results";suggestions.id=id;
   suggestions.setAttribute("role","listbox");suggestions.hidden=true;
   const help=document.createElement("small");help.textContent="Escribí para buscar y elegí una sugerencia.";
-  const parent=select.parentNode;parent.insertBefore(wrapper,select);
+  const parent=select.parentNode;const savedQuery=parent.dataset.clnDraftQuery;parent.insertBefore(wrapper,select);
   wrapper.append(input,suggestions,help,select);
   select.required=false;select.tabIndex=-1;select.classList.add("cln-article-native");
   select.setAttribute("aria-hidden","true");select.dataset.clnPickerReady="1";
+  if(select.value){input.value=select.selectedOptions[0]?.textContent||"";}else if(savedQuery){input.value=savedQuery;input.setCustomValidity("Selecciona una sugerencia válida.");}
   let matching=[],active=-1;
   const options=()=>Array.from(select.options).filter(o=>o.value).map(o=>({id:o.value,name:o.textContent.trim()}));
   function close(){suggestions.hidden=true;input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");}
@@ -1181,7 +1183,7 @@ function clnEnhanceArticleSearch(container){
 
 
 const clnModuleByButton=Object.freeze({
- clnHubInventory:"inventario",clnHubSales:"ventas",clnHubContracts:"contratos",
+ clnHubInventory:"inventario",clnHubContracts:"contratos",
  clnHubSellers:"vendedores",clnHubWarranties:"garantias",
  clnHubLedger:"libro_ventas",clnHubRoutes:"rutas",clnHubPayroll:"planillas"
 });
@@ -2300,16 +2302,13 @@ function clnOpenPendingDeliveriesV48(panel,active){
     const locations=new Map();
     for(const d of articles){
      const line=el("div");line.append(el("p",d.nombre+" · "+d.cantidad+" × "+fmt(d.precio)));
-     if(row.estado==="pendiente"&&!locations.has(d.item_id)){
-      const label=el("label","Entregar desde"),select=el("select");for(const [v,t] of [["1","Oficina"],["2","Bodega"]]){const o=el("option",t);o.value=v;select.append(o);}
-      select.value=String(d.ubicacion);label.append(select);line.append(label);locations.set(d.item_id,select);
-     }card.append(line);
+     card.append(line);
     }
     if(row.estado==="pendiente"){
      const action=btn("Registrar entrega"),msg=el("p");msg.setAttribute("role","alert");card.append(action,msg);
      action.onclick=async()=>{
       if(busy||!live())return;
-      const allocation=Object.fromEntries([...locations].map(([key,select])=>[key,Number(select.value)]));
+      const allocation={};
       if(!confirm("¿Ya entregaste todos los artículos de esta solicitud? Se registrará la venta, se descontarán existencias y se generará la comisión."))return;
       busy=true;controls();action.disabled=true;for(const select of locations.values())select.disabled=true;msg.textContent="Registrando entrega…";
       try{
@@ -2338,6 +2337,7 @@ async function openIndependentModule(id){
  if(!config||!SB_UID||!SB_WID||!DEBT_GATE_ENABLED)return;
  // Visual state only: authorization remains enforced by Supabase RPC and RLS.
  for(const name of Object.keys(clnHubViews))document.getElementById(name).setAttribute("aria-pressed",String(name===id));
+ clnRememberDraftV49();
  const token=++nexusViewEpoch;
  clnHubDetail.replaceChildren();
  const title=document.createElement("h3");title.textContent=config.title;title.className="cln-view-title";
@@ -2499,7 +2499,7 @@ async function openIndependentModule(id){
    arrangeNexusSections([["Liberación",[form]],["Devoluciones",[returnForm,reviewReturn]],["Reparaciones",[repairForm,dispatchForm,resolveForm]]],token,"Devoluciones");
    return;
   }
-  const kind=(id==="clnHubInventory"||id==="clnHubSales")?"inventory":"contracts";
+  const kind=id==="clnHubInventory"?"inventory":"contracts";
   const results=document.createElement("div");
   let inventoryFindTerm="";
   let requestSequence=0;
@@ -3398,6 +3398,9 @@ async function openIndependentModule(id){
    const contractLines=[];const recalcContractCommission=()=>{let total=0,previous=0,bonus=0;for(const line of contractLines){const price=Number(line.price.value),qty=Number(line.qty.value);if(line.item.value&&line.price.value!==""&&Number.isFinite(price)&&Number.isInteger(qty)&&qty>0&&price>=0){total+=Math.round(price*100)*qty;bonus+=clnBatteryBonusCents(inventory.find(x=>String(x.id)===line.item.value)?.nombre,qty);}const next=Math.round(total*9/100)+bonus;line.lineCommission.value=((next-previous)/100).toFixed(2);previous=next;}commission.value=(previous/100).toFixed(2);};
    // Catálogo accesible para admin y secretaria sin exponer existencias administrativas.
    const inventory=await nexusReader.list("contractInventory");
+   const stockResult=await SB.rpc("cln_existencias_contratos_v49");
+   if(stockResult.error)throw Error(stockResult.error.message||"No se pudieron consultar existencias");
+   const stockByItem=new Map((stockResult.data||[]).map(row=>[String(row.item_id),Number(row.existencias)]));
    if(token!==nexusViewEpoch||moduleHub.hidden)return;
    const addDetail=document.createElement("button");addDetail.type="button";addDetail.className="g2";addDetail.textContent="Agregar artículo";
    const newDetail=()=>{
@@ -3408,20 +3411,40 @@ async function openIndependentModule(id){
     const price=document.createElement("input");price.type="number";price.required=true;price.min="0";price.step="0.01";price.placeholder="Precio a crédito";
     const lineCommission=document.createElement("input");lineCommission.type="number";lineCommission.required=true;lineCommission.min="0";lineCommission.step="0.01";lineCommission.value="0";lineCommission.placeholder="Comisión por línea (incluye bono)";lineCommission.readOnly=true;
     const remove=document.createElement("button");remove.type="button";remove.className="g2";remove.textContent="Quitar";
-    const location=document.createElement("select");location.required=true;location.setAttribute("aria-label","Ubicación de entrega");for(const [value,label] of [["","Elegir ubicación"],["1","Oficina"],["2","Bodega"]]){const option=document.createElement("option");option.value=value;option.textContent=label;location.append(option)}
-    const line={wrap,item,qty,price,lineCommission,location};contractLines.push(line);
+    const availability=document.createElement("small");availability.className="cln-field-helper";availability.textContent="Selecciona un artículo para consultar existencias.";
+    const showStock=()=>{const n=stockByItem.get(item.value);availability.textContent=item.value?"Existencias disponibles: "+(n??"Sin dato"):"Selecciona un artículo para consultar existencias.";};
+    const line={wrap,item,qty,price,lineCommission,showStock};contractLines.push(line);
     remove.onclick=()=>{if(contractLines.length<=1)return;contractLines.splice(contractLines.indexOf(line),1);wrap.remove();recalcContractCommission()};
-    qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);wrap.append(item,qty,price,lineCommission,location,remove);details.append(wrap);recalcContractCommission();
+    qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);item.addEventListener("change",showStock);wrap.append(item,availability,qty,price,lineCommission,remove);details.append(wrap);recalcContractCommission();
     if(clnHubDetail.contains(wrap))clnEnhanceArticleSearch(wrap);
    };
    addDetail.onclick=newDetail;newDetail();draftForm.append(addDetail);
    const draftNotes=document.createElement("textarea");draftNotes.placeholder="Observaciones";draftNotes.setAttribute("aria-label","Observaciones de contrato");draftForm.append(draftNotes);
    const draftButton=document.createElement("button");draftButton.type="submit";draftButton.className="g2";draftButton.textContent=pendingDeliveryMode?"Registrar entrega pendiente":"Registrar contrato";draftForm.append(draftButton);
    const saveNotice=document.createElement("p");saveNotice.setAttribute("role","alert");saveNotice.className="cln-save-notice-v48";draftForm.append(saveNotice);
-   if(pendingDeliveryMode){const note=document.createElement("p");note.textContent="El inventario, la venta, la prima en el sistema y la comisión se registrarán al entregar. La fecha del contrato se conserva. La ubicación indicada es prevista y se puede cambiar al entregar.";draftForm.insertBefore(note,draftButton);}
+   if(pendingDeliveryMode){const note=document.createElement("p");note.textContent="El inventario, la venta, la prima en el sistema y la comisión se registrarán al entregar. La fecha del contrato se conserva. El sistema descontará las existencias automáticamente al entregar.";draftForm.insertBefore(note,draftButton);}
 
    // El contrato enlaza IDs verificados: nunca guarda un nombre suelto de vendedor o cliente.
    let integratedPending=null;
+   const draftKey=id==="clnHubPendingDeliveries"?"entregas":"contratos";
+   const draftOwner=SB_UID;
+   const fixedDraftControls=[clientName,clientDui,contractAddress,...refInputs.flatMap(r=>[r.nombre,r.parentesco,r.telefono]),customerLookup,vendor,date,modality,frequency,plan,installment,initialBalance,planDate,route,collectionDay,alternate,deposit,depositCheckbox,draftNotes];
+   const captureDraft=()=>{
+    if(SB_UID!==draftOwner||!draftForm.isConnected)return;
+    clnDraftsV49.set(draftKey,{uid:draftOwner,fields:fixedDraftControls.map(c=>c.type==="checkbox"?c.checked:c.value),lines:contractLines.map(l=>({item:l.item.value,query:l.wrap.querySelector(".cln-article-search")?.value||"",qty:l.qty.value,price:l.price.value})),pending:integratedPending});
+   };
+   const restored=clnDraftsV49.get(draftKey);
+   if(restored?.uid===draftOwner){
+    fixedDraftControls.forEach((c,i)=>{const v=restored.fields[i];if(v!==undefined){if(c.type==="checkbox")c.checked=!!v;else c.value=v;}});
+    route.required=modality.value==="credito";
+    details.replaceChildren();contractLines.length=0;
+    for(const saved of restored.lines){newDetail();const l=contractLines[contractLines.length-1];l.item.value=saved.item;l.qty.value=saved.qty;l.price.value=saved.price;l.showStock();l.wrap.dataset.clnDraftQuery=saved.query;}
+    if(!contractLines.length)newDetail();
+    integratedPending=restored.pending||null;recalcContractCommission();
+   }
+   clnDraftCaptureV49=captureDraft;
+   draftForm.addEventListener("input",captureDraft);draftForm.addEventListener("change",captureDraft);
+
    draftForm.onsubmit=async event=>{
     event.preventDefault();
     if(token!==nexusViewEpoch||moduleHub.hidden||draftButton.disabled)return;
@@ -3449,8 +3472,7 @@ async function openIndependentModule(id){
     if(!contractDetails.length||contractDetails.some(line=>!line.item_id||!Number.isInteger(line.cantidad)||line.cantidad<=0||![line.precio_credito_unitario,line.comision_linea].every(v=>Number.isFinite(v)&&v>=0))){
      saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Revisá artículos, cantidades y precios.";return;
     }
-    const locationsByItem=Object.create(null);
-    for(const line of contractLines){const id=line.item.value,location=Number(line.location.value);if(![1,2].includes(location)){status.textContent="Elegí Oficina o Bodega para cada artículo.";line.location.focus();return;}if(locationsByItem[id]&&locationsByItem[id]!==location){saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Por ahora las líneas del mismo artículo deben salir de una misma ubicación.";return;}locationsByItem[id]=location;}
+    const locationsByItem={};
     if(modality.value==="credito"&&!clnRouteInfoV42(route.value).active){saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Seleccioná una de las 14 rutas activas para la venta a crédito.";return;}
     if(!date.value){
      saveNotice.dataset.state="error";saveNotice.textContent=status.textContent="Falta la fecha del contrato.";return;
@@ -3541,7 +3563,7 @@ async function openIndependentModule(id){
      params.p_numero="CLN-"+operationId;
      const integratedPayload=JSON.stringify({p_contrato:params,p_ubicaciones:locationsByItem});
      if(integratedPending&&integratedPending.payload!==integratedPayload)throw Error("Hay una operación anterior no verificada. Consultá el contrato antes de cambiar sus datos.");
-     if(!integratedPending)integratedPending={payload:integratedPayload,op:operationId};
+     if(!integratedPending)integratedPending={payload:integratedPayload,op:operationId};captureDraft();
      const {data:result,error:saveError}=pendingDeliveryMode?await SB.rpc("cln_guardar_entrega_v48",{p_contrato:params,p_ubicaciones:locationsByItem,p_op:integratedPending.op}):await SB.rpc("inv_registrar_contrato_integrado",{p_contrato:params,p_ubicaciones:locationsByItem,p_client_op_id:integratedPending.op});
      if(token!==nexusViewEpoch||moduleHub.hidden)return;
      if(saveError){if(/^(P0001|22\d{3}|23\d{3})$/.test(String(saveError.code||"")))integratedPending=null;throw Error(saveError.message||"Registro rechazado");}
@@ -3551,9 +3573,9 @@ async function openIndependentModule(id){
      confirmForm.reset();clearLoaded();
      draftForm.reset();date.value=new Date().toISOString().slice(0,10);details.replaceChildren();contractLines.length=0;newDetail();
      customerLookup.value="";fillSelect(customer,[],"Buscá un cliente o escribí nombre y DUI");
-     vendorChoice.hidden=true;vendorChoice.replaceChildren();if(pendingDeliveryMode)draftForm.dispatchEvent(new Event("cln-pending-saved"));
+     vendorChoice.hidden=true;vendorChoice.replaceChildren();clnDraftsV49.delete(draftKey);if(pendingDeliveryMode)draftForm.dispatchEvent(new Event("cln-pending-saved"));
     }catch(e){
-     if(token===nexusViewEpoch){const reason=String(e.message||e);saveNotice.dataset.state="error";saveNotice.textContent=(integratedPending?"Registro no verificado: ":"No se guardó: ")+reason+(/existencias insuficientes/i.test(reason)?" Revisa Oficina o Bodega. Si debes comprar el artículo, regístralo en Entregas pendientes.":"")+(integratedPending?" Comprueba el registro antes de cambiar los datos.":"");status.textContent=saveNotice.textContent;}
+     if(token===nexusViewEpoch){const reason=String(e.message||e);saveNotice.dataset.state="error";saveNotice.textContent=(integratedPending?"Registro no verificado: ":"No se guardó: ")+reason+(/existencias insuficientes/i.test(reason)?" Revisa las existencias totales. Si debes comprar el artículo, regístralo en Entregas pendientes.":"")+(integratedPending?" Comprueba el registro antes de cambiar los datos.":"");status.textContent=saveNotice.textContent;}
     }finally{draftButton.disabled=false}
    };
    clnHubDetail.append(draftForm);
@@ -3681,7 +3703,7 @@ async function openIndependentModule(id){
   }
   // Construir la navegación antes de cualquier solicitud opcional de vendedores:
   // si la consulta falla, no deben quedar todos los formularios amontonados.
-  arrangeNexusSections(sectionLayout,token,pendingDeliveryMode?"Nueva entrega":id==="clnHubSales"?"Ventas":id==="clnHubSellers"?"Vendedores":kind==="contracts"?"Contratos":"Existencias");
+  arrangeNexusSections(sectionLayout,token,pendingDeliveryMode?"Nueva entrega":id==="clnHubSellers"?"Vendedores":kind==="contracts"?"Contratos":"Existencias");
   if(pendingDeliveryMode){const panel=clnHubDetail.querySelectorAll(".cln-subpanel")[1]?.querySelector("section");if(panel)clnOpenPendingDeliveriesV48(panel,()=>token===nexusViewEpoch&&!moduleHub.hidden);}
   if(kind==="inventory"&&refreshEntryRequests)void refreshEntryRequests();
   if(id==="clnHubSellers"&&refreshSellerList)await refreshSellerList();
@@ -3789,7 +3811,7 @@ document.getElementById("logoutBtn").onclick=async()=>{
     try{await debtController.logout()}catch(_){debtRevokeFailed=true}
     debtController=null;
   }
-  nexusViewEpoch++;if(nexusReader)nexusReader.reset();nexusReader=null;
+  clnClearDraftsV49();nexusViewEpoch++;if(nexusReader)nexusReader.reset();nexusReader=null;
   authConnectedUid=null;authConnection=null;
   debtGate=null;showModuleHub(false);debtScreenVisible(false);
   gate(true);if(SB_CH){await SB.removeChannel(SB_CH);SB_CH=null}
@@ -3828,7 +3850,7 @@ function clnLockSignedOut(){
  // token con permiso para mantener visible Inventario o Deudas.
  authSessionGeneration++;
  authConnectedUid=null;authConnection=null;
- nexusViewEpoch++;if(nexusReader)nexusReader.reset();nexusReader=null;
+ clnClearDraftsV49();nexusViewEpoch++;if(nexusReader)nexusReader.reset();nexusReader=null;
  if(debtController){debtController.cancel();debtController=null}
  if(debtGate){debtGate.reset();debtGate=null}
  SB_UID=null;SB_WID=null;SY.doc=null;clearTimeout(SY.timer);
