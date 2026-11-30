@@ -2927,7 +2927,7 @@ async function openIndependentModule(id){
    };
    clnHubDetail.append(saleForm);
 
-   sectionLayout=[["Existencias",[results]],["Entradas",[form,reviewForm]],["Traslados",[transferForm]],["Ventas",[saleForm,voidForm]],["Artículos",[renameForm]]];
+   saleForm.remove();voidForm.remove();sectionLayout=[["Existencias",[results]],["Entradas",[form,reviewForm]],["Traslados",[transferForm]],["Artículos",[renameForm]]];
    if(id==="clnHubInventory"){
     editStockForm=document.createElement("form");
     editStockForm.className="cln-stock-adjust-form";
