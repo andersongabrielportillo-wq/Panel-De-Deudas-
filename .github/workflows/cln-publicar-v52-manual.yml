@@ -1,0 +1,136 @@
+name: Publicar CL Nexus v52 - tarjetas y anticipos
+on:
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Publicar en producción después de validar (desmarcado: solo validar)'
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: cln-pages-deployment
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '511213e23c5da9fd6090d54da05b0a98a7f2b0a4'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar v52, inicio unico y puerta de Deudas
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = '511213e23c5da9fd6090d54da05b0a98a7f2b0a4'
+          node --check sw.js
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const assert = require('node:assert/strict');
+          const html = fs.readFileSync('index.html','utf8');
+          const sw = fs.readFileSync('sw.js','utf8');
+          const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
+          for (const marker of ['const DEBT_GATE_ENABLED=true;','await controller.open(password);','void openIndependentModule("clnHubInventory")','Trabajadores antiguos','SB.rpc("cln_cartera_apertura_v35"','SB.rpc("cln_cartera_confirmar_v37"','SB.rpc("cln_cartera_cobrar_v37"','SB.rpc("cln_cartera_detalle_v37"','Imprimir planilla','function clnPrintIndividualPayroll','SB.rpc("cln_cartera_historial_v38"','SB.rpc("cln_reporte_cobros_v38"','Imprimir tarjeta histórica','SB.rpc("cln_comisiones_desglose_v39"','SB.rpc("cln_guardar_liquidacion_v39"','SB.rpc("cln_consultar_liquidaciones_v39"','SB.rpc("cln_anular_liquidacion_v39"','Liquidación diaria de rutas','Bono de productividad del período','clnBatteryBonusCents','Contratos y comisiones automáticas']) assert.ok(html.includes(marker),marker);
+          assert.equal((html.match(/id="authLogin"/g)||[]).length,1);
+          assert.ok(!html.includes('historyButton.textContent="Consultar historial"'));
+          assert.ok(!html.includes('field("Número de contrato"'));
+          assert.ok(html.includes('params.p_numero="CLN-"+operationId'));
+          assert.ok(html.includes('const operationId=integratedPending?.op||crypto.randomUUID()'));
+          assert.ok(html.includes('function clnSearchRouteClientsV41'));
+          assert.ok(html.includes('CLN_ACTIVE_ROUTES_V42'));
+          assert.ok(html.includes('Rutas antiguas y archivos históricos'));
+          assert.ok(html.includes('showHistoricalSearch(routeTerm)'));
+          assert.ok(html.includes('cln-route-actions-v45'));
+          const routeSection=html.slice(html.indexOf('let showHistoricalSearch'),html.indexOf(' function draw(rows)',html.indexOf('let showHistoricalSearch')));
+          assert.equal((routeSection.match(/addRouteAction\(/g)||[]).length,3);
+          assert.ok(!/directory\.append|portfolioButton|importDetails/.test(routeSection));
+          assert.ok(html.includes('cln_importar_archivo_v43'));
+          assert.ok(html.includes('cln_buscar_archivo_v43'));
+          assert.ok(html.includes('cln_tarjeta_archivo_v43'));
+          assert.ok(html.includes('clnOpenArchivePaymentsV44'));
+          assert.ok(html.includes('cln_abrir_v44'));
+          assert.ok(html.includes('cln_cobrar_v44'));
+          assert.ok(html.includes('cln_detalle_cobros_v44'));
+          assert.ok(html.includes('Saldo sincronizado'));
+          assert.ok(html.includes('p_direccion_contrato:contractAddress.value.trim()'));
+          assert.ok(html.includes('p_referencias_contrato:refInputs.map'));
+          assert.ok(html.includes('["Contratos",[draftForm]]'));
+          const submission=html.slice(html.indexOf('let integratedPending=null;'),html.indexOf('clnHubDetail.append(draftForm);',html.indexOf('let integratedPending=null;')));
+          assert.ok(!submission.includes('if(!confirm('));
+          assert.ok(submission.includes('inv_registrar_contrato_integrado'));
+          assert.ok(submission.includes('cln_guardar_entrega_v48'));
+          assert.ok(html.includes('id="clnHubPendingDeliveries"'));
+          assert.ok(html.includes('cln_listar_entregas_v48'));
+          assert.ok(html.includes('cln_completar_entrega_v48'));
+          assert.ok(html.includes('No se guardó: '));
+          assert.ok(!html.includes('id="clnHubSales"'));
+          assert.ok(!html.includes('["Ventas",[saleForm,voidForm]]'));
+          assert.ok(html.includes('cln_existencias_contratos_v49'));
+          assert.ok(submission.includes('const locationsByItem={};'));
+          assert.ok(html.includes('clnDraftCaptureV49=captureDraft'));
+          assert.ok(html.includes('p_supervisor:supervisor.value'));
+          assert.ok(html.includes('units===1&&Number(deposit.value)>=40'));
+          assert.ok(html.includes('cln_primas_v51'));
+          assert.ok(html.includes('cln_supervision_v50'));
+          assert.ok(html.includes('clnClearDraftsV49();nexusViewEpoch++'));
+          assert.ok(html.includes('if(!live()||busy||polling||dirty||pending'));
+          assert.ok(html.includes('Saldo después del abono: '));
+          assert.ok(!html.includes('SB.rpc("cln_buscar_archivo_v46"'));
+          assert.ok(html.includes('Nombre o DUI del cliente'));
+          assert.ok(sw.includes('panel-de-deudas-shell-v52-tarjetas-vencimientos'));
+          assert.ok(sw.includes('if (url.origin !== self.location.origin) return'));
+          assert.equal(manifest.start_url,'./');
+          assert.equal(manifest.scope,'./');
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
+          assert.ok(scripts.length>=3);
+          for (const code of scripts) new vm.Script(code);
+
+          for (const marker of ['clnHistoricalCutoffV52','clnHistoricalDueV52','cln_datos_tarjeta_v52','cln_resumen_rutas_v52','cln_anticipos_v52','cln_planilla_detalle_v52','Imprimir tarjeta completa','Imprimir cobros posteriores al corte','Teléfono del cliente nuevo']) assert.ok(html.includes(marker),marker);
+          const helpers = html.slice(html.indexOf('function clnDueV52'),html.indexOf('function clnCardHeaderV52'));
+          const {due,historical,cutoff} = vm.runInNewContext(helpers+';({due:clnDueV52,historical:clnHistoricalDueV52,cutoff:clnHistoricalCutoffV52})');
+          const sample = fecha => ({valor:'325',filas:[{fecha,cobrador:'PRIMA',abono:'10'}]});
+          assert.equal(due('2026-11-29',325,10),'2027-09-29');
+          assert.equal(due('2027-01-31',40,10),'2027-02-28');
+          assert.equal(due('2026-02-30',325,10),'');
+          assert.equal(historical(sample('2024-11-29'),'2026-11-30'),null);
+          assert.equal(historical(sample('2024-11-30'),'2026-11-30').fecha,'2024-11-30');
+          assert.equal(historical(sample('2026-12-01'),'2026-11-30'),null);
+          assert.equal(historical(sample(''),'2026-11-30'),null);
+          assert.equal(cutoff('2028-02-29'),'2026-02-28');
+          console.log('Validaciones v52 aprobadas.');
+          NODE
+      - name: Empaquetar exclusivamente el shell publico
+        run: |
+          set -eu
+          mkdir -p _pages_cln/icons
+          cp index.html sw.js manifest.webmanifest _pages_cln/
+          for f in cl-nexus-reader.cjs cl-nexus-actions.cjs cln-http-auth-probe.cjs debt-gate-client.cjs debt-module-controller.cjs debt-cache-preflight.cjs debt-legacy-backup.cjs debt-encrypted-backup.cjs; do
+            node --check "$f"
+            cp "$f" _pages_cln/
+          done
+          cp icons/icon-192.png icons/icon-512.png _pages_cln/icons/
+          touch _pages_cln/.nojekyll
+          git rev-parse HEAD > _pages_cln/cln-version.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages_cln
+  deploy:
+    if: ${{ inputs.publicar }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: build
+    steps:
+      - name: Publicar CL Nexus v52
+        id: deployment
+        uses: actions/deploy-pages@v4
