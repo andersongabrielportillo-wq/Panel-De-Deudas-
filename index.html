@@ -2906,6 +2906,15 @@ async function openIndependentModule(id){
   let renameSelector=null;
   let editSelector=null,editStockForm=null;
   let inventoryCache=[];
+  const generalQty=v=>v==null||String(v).trim()===""?null:Number(v);
+  const generalTotal=a=>(generalQty(a.oficina)??0)+(generalQty(a.bodega)??0);
+  const generalKnown=a=>generalQty(a.oficina)!==null||generalQty(a.bodega)!==null;
+  const generalLabel=a=>!generalKnown(a)?"Sin registrar":generalTotal(a)>0?"En existencia: "+generalTotal(a):"Sin existencia: 0";
+  const adjustGeneral=async(article,quantity,reason)=>{
+   const {data,error}=await SB.rpc("cln_ajustar_total_v60",{p_item:article.id,p_nuevo:quantity,p_esperado:generalTotal(article),p_motivo:reason});
+   if(error)throw Error(error.message||"No se confirmó el ajuste");
+   if(Number(data)!==quantity)throw Error("El servidor no confirmó la cantidad solicitada");
+  };
   let sectionLayout=null;
   let refreshSellerList=null;
   let refreshEntryRequests=null;
@@ -2934,7 +2943,7 @@ async function openIndependentModule(id){
       const card=document.createElement("article");card.className="cln-item-card";
       const name=document.createElement("strong");name.textContent=item.nombre;
       const numbers=document.createElement("small");
-      numbers.textContent="Oficina: "+(item.oficina===""?"Sin registrar":item.oficina)+"    Bodega: "+(item.bodega===""?"Sin registrar":item.bodega);
+      numbers.textContent=generalLabel(item);
       card.append(name,numbers);
       if(id==="clnHubInventory"){
        const editButton=document.createElement("button");editButton.type="button";
@@ -2946,7 +2955,7 @@ async function openIndependentModule(id){
         if(tab)tab.click();
         editSelector.value=item.id;editSelector.clnPickerRefresh?.();
         editSelector.dispatchEvent(new Event("change",{bubbles:true}));
-        editStockForm.querySelector('input[aria-label="Cantidad nueva en la ubicación"]')?.focus();
+        editStockForm.querySelector('input[aria-label="Cantidad nueva total"]')?.focus();
        };
        card.append(editButton);
       }
@@ -2973,10 +2982,10 @@ async function openIndependentModule(id){
       const date=document.createElement("p");date.className="cln-print-meta";
       date.textContent="Generado: "+new Date().toLocaleString("es-SV",{dateStyle:"medium",timeStyle:"short"})+" · Artículos: "+rows.length;
       const note=document.createElement("p");note.className="cln-print-note";
-      note.textContent="Sin registrar significa que no se ha confirmado la existencia; no equivale a cero. Total confirmado solo cuando ambas ubicaciones tienen existencias registradas.";
+      note.textContent="Existencias disponibles para venta. No incluye garantías ni mercadería en reparación.";
       const table=document.createElement("table");table.className="cln-print-table";
       const thead=document.createElement("thead"),headRow=document.createElement("tr");
-      for(const caption of ["N.º","Artículo","Oficina","Bodega","Total confirmado"]){
+      for(const caption of ["N.º","Artículo","Existencias disponibles"]){
        const cell=document.createElement("th");cell.textContent=caption;headRow.append(cell);
       }
       thead.append(headRow);
@@ -2987,9 +2996,7 @@ async function openIndependentModule(id){
        return valueString!==""&&/^[0-9]+$/.test(valueString)?Number(valueString):null;
       };
       rows.forEach((article,index)=>{
-       const office=number(article.oficina),warehouse=number(article.bodega);
-       const total=office!==null&&warehouse!==null?(office+warehouse).toLocaleString("es-SV"):"—";
-       const cells=[String(index+1),String(article.nombre||""),stock(article.oficina),stock(article.bodega),total];
+       const cells=[String(index+1),String(article.nombre||""),generalKnown(article)?String(generalTotal(article)):"Sin registrar"];
        const line=document.createElement("tr");
        for(const value of cells){const cell=document.createElement("td");cell.textContent=value;line.append(cell)}
        tbody.append(line);
@@ -3050,12 +3057,12 @@ async function openIndependentModule(id){
    const quantity=document.createElement("input");quantity.type="number";quantity.min="1";quantity.step="1";quantity.required=true;quantity.placeholder="Cantidad";quantity.setAttribute("aria-label","Cantidad");
    const notes=document.createElement("textarea");notes.required=true;notes.placeholder="Observaciones de recepción";notes.setAttribute("aria-label","Observaciones");
    const submit=document.createElement("button");submit.type="submit";submit.textContent="Solicitar entrada (pendiente de aprobación)";submit.className="g2";
-   form.append(item,location,quantity,notes,submit);
+   form.append(item,quantity,notes,submit);
    form.onsubmit=async event=>{
     event.preventDefault();
     if(token!==nexusViewEpoch||moduleHub.hidden)return;
     if(!window.CLNexusActions){status.textContent="Motor de operaciones no disponible";return}
-    const params={p_item_id:item.value.trim(),p_location_id:Number(location.value),p_cantidad:Number(quantity.value),p_observaciones:notes.value.trim()};
+    const params={p_item_id:item.value.trim(),p_location_id:2,p_cantidad:Number(quantity.value),p_observaciones:notes.value.trim()};
     if(!params.p_observaciones){status.textContent="Las observaciones son obligatorias.";return}
     if(!confirm("¿Enviar solicitud de entrada para aprobación? Esto NO incrementa existencias automáticamente."))return;
     submit.disabled=true;status.textContent="Enviando solicitud…";
@@ -3108,7 +3115,7 @@ async function openIndependentModule(id){
    reviewForm.className="cln-entry-review";
    const reviewHeading=document.createElement("h4");reviewHeading.textContent="Solicitudes pendientes";
    const pendingHelp=document.createElement("p");pendingHelp.className="cln-review-help";
-   pendingHelp.textContent="Revisá el artículo, la cantidad y la ubicación. Elegí Aprobar o Rechazar sin copiar identificadores.";
+   pendingHelp.textContent="Revisá el artículo y la cantidad. Elegí Aprobar o Rechazar sin copiar identificadores.";
    const pendingToolbar=document.createElement("div");pendingToolbar.className="cln-review-toolbar";
    const refreshButton=document.createElement("button");refreshButton.type="button";
    refreshButton.className="g2";refreshButton.textContent="Actualizar solicitudes";
@@ -3126,7 +3133,7 @@ async function openIndependentModule(id){
     if(token!==nexusViewEpoch||moduleHub.hidden||reviewingRequest||!SB_UID||!SB_WID)return;
     const action=accepted?"aprobar":"rechazar";
     const confirmMessage="¿"+(accepted?"Aprobar":"Rechazar")+" la entrada de "+request.cantidad+
-     " unidad(es) de "+request.nombre+" para "+request.ubicacion+"?"+
+     " unidad(es) de "+request.nombre+"?"+
      (accepted?" El servidor incrementará las existencias después de validar la solicitud.":" No se modificarán existencias.");
     if(!confirm(confirmMessage))return;
     reviewingRequest=true;
@@ -3180,7 +3187,7 @@ async function openIndependentModule(id){
       const date=document.createElement("time");date.dateTime=request.creado_en;
       const parsedDate=new Date(request.creado_en);
       date.textContent="Solicitada: "+(Number.isNaN(parsedDate.getTime())?"Fecha no disponible":pendingDate.format(parsedDate));
-      metadata.append(quantity,location,date);
+      metadata.append(quantity,date);
       card.append(name,metadata);
       if(request.observaciones){
        const note=document.createElement("p");note.className="cln-pending-entry-note";
@@ -3326,117 +3333,37 @@ async function openIndependentModule(id){
    };
    clnHubDetail.append(saleForm);
 
-   saleForm.remove();voidForm.remove();sectionLayout=[["Existencias",[results]],["Entradas",[form,reviewForm]],["Traslados",[transferForm]],["Artículos",[renameForm]]];
+   saleForm.remove();voidForm.remove();transferForm.remove();sectionLayout=[["Existencias",[results]],["Entradas",[form,reviewForm]],["Artículos",[renameForm]]];
    if(id==="clnHubInventory"){
-    editStockForm=document.createElement("form");
-    editStockForm.className="cln-stock-adjust-form";
-    const intro=document.createElement("p");intro.className="cln-stock-notice";
-    intro.textContent="Editá directamente la cantidad en Oficina o Bodega. No se registrará una entrada de proveedor. El cambio queda guardado con fecha, hora y cantidad anterior.";
-    const itemLabel=document.createElement("label");itemLabel.textContent="Artículo";
-    const editItem=document.createElement("select");editItem.required=true;
-    editItem.setAttribute("aria-label","Artículo para editar inventario");
-    editSelector=editItem;
-    const placeLabel=document.createElement("label");placeLabel.textContent="Ubicación";
-    const editLocation=document.createElement("select");editLocation.required=true;editLocation.setAttribute("aria-label","Ubicación a editar");
-    for(const [value,label] of [["1","Oficina"],["2","Bodega"]]){
-     const option=document.createElement("option");option.value=value;option.textContent=label;editLocation.append(option);
-    }
-    const current=document.createElement("p");current.className="cln-stock-current";current.setAttribute("aria-live","polite");
-    const amountLabel=document.createElement("label");amountLabel.textContent="Nueva cantidad";
-    const editAmount=document.createElement("input");editAmount.type="number";editAmount.required=true;
-    editAmount.min="0";editAmount.max="100000000";editAmount.step="1";editAmount.inputMode="numeric";
-    editAmount.setAttribute("aria-label","Cantidad nueva en la ubicación");
-    editAmount.placeholder="Cantidad final, por ejemplo 1";
-    const reasonLabel=document.createElement("label");reasonLabel.textContent="Motivo";
+    editStockForm=document.createElement("form");editStockForm.className="cln-stock-adjust-form";
+    const intro=document.createElement("p");intro.textContent="Editá la existencia total disponible. Las garantías se mantienen separadas y cada ajuste queda en el historial.";
+    const editItem=document.createElement("select");editItem.required=true;editItem.setAttribute("aria-label","Artículo para editar inventario");editSelector=editItem;
+    const current=document.createElement("p");current.setAttribute("aria-live","polite");
+    const editAmount=document.createElement("input");editAmount.type="number";editAmount.required=true;editAmount.min="0";editAmount.max="100000000";editAmount.step="1";editAmount.setAttribute("aria-label","Cantidad nueva total");editAmount.placeholder="Nueva cantidad total";
     const reason=document.createElement("select");reason.setAttribute("aria-label","Motivo del ajuste");
-    for(const text of ["Ingreso puntual sin proveedor","Conteo físico de existencias","Corrección manual de inventario"]){
-     const option=document.createElement("option");option.value=text;option.textContent=text;reason.append(option);
-    }
-    const feedback=document.createElement("p");feedback.className="cln-stock-feedback";feedback.setAttribute("role","status");
+    for(const text of ["Ingreso puntual sin proveedor","Conteo físico de existencias","Corrección manual de inventario"]){const option=document.createElement("option");option.value=text;option.textContent=text;reason.append(option);}
+    const feedback=document.createElement("p");feedback.setAttribute("role","status");
     const save=document.createElement("button");save.type="submit";save.className="g2";save.textContent="Guardar cantidad";
-    const line=document.createElement("div");line.className="cln-stock-controls";
-    const itemBox=document.createElement("div");itemBox.append(itemLabel,editItem);
-    const placeBox=document.createElement("div");placeBox.append(placeLabel,editLocation);
-    const amountBox=document.createElement("div");amountBox.append(amountLabel,editAmount);
-    const reasonBox=document.createElement("div");reasonBox.append(reasonLabel,reason);
-    line.append(itemBox,placeBox,amountBox,reasonBox);
-    editStockForm.append(intro,line,current,save,feedback);
-    const refreshPreview=()=>{
-     const article=inventoryCache.find(row=>row.id===editItem.value);
-     const field=editLocation.value==="1"?"oficina":"bodega";
-     const old=article?String(article[field]??"").trim():"";
-     current.textContent=!article?"Elegí un artículo para consultar su cantidad.":"Existencia actual: "+(old===""?"Sin registrar":old)+" · "+(field==="oficina"?"Oficina":"Bodega");
-     editAmount.value=article&&old!==""?old:"";
-     feedback.textContent="";
-    };
+    editStockForm.append(intro,editItem,current,editAmount,reason,save,feedback);
+    const refreshPreview=()=>{const article=inventoryCache.find(row=>row.id===editItem.value);current.textContent=article?generalLabel(article):"Elegí un artículo.";editAmount.value=article&&generalKnown(article)?String(generalTotal(article)):"";feedback.textContent="";};
     editItem.addEventListener("change",refreshPreview);
-    editLocation.addEventListener("change",refreshPreview);
-    let pendingAdjustmentId=null,pendingAdjustmentPayload=null;
     editStockForm.onsubmit=async event=>{
-     event.preventDefault();
-     if(token!==nexusViewEpoch||moduleHub.hidden||!SB_UID||!SB_WID||save.disabled)return;
-     const article=inventoryCache.find(row=>row.id===editItem.value);
-     const locationId=Number(editLocation.value);
-     const property=locationId===1?"oficina":"bodega";
-     const original=article?String(article[property]??"").trim():"";
-     const oldQuantity=original===""?null:Number(original);
-     const newQuantity=Number(editAmount.value);
-     if(!article||![1,2].includes(locationId)||original!==""&&(!Number.isSafeInteger(oldQuantity)||oldQuantity<0)){
-      feedback.textContent="Elegí un artículo y ubicación válidos.";return;
-     }
-     if(!editAmount.value.trim()||!Number.isSafeInteger(newQuantity)||newQuantity<0||newQuantity>100000000){
-      feedback.textContent="La cantidad debe ser un entero entre 0 y 100 millones.";return;
-     }
-     if(oldQuantity!==null&&oldQuantity===newQuantity){feedback.textContent="La cantidad es igual a la actual; no hay cambio.";return;}
-     const params={
-      p_item_id:article.id,p_location_id:locationId,p_nueva:newQuantity,
-      p_esperado:oldQuantity,p_motivo:reason.value,p_client_op_id:pendingAdjustmentId
-     };
-     const fingerprint=JSON.stringify({...params,p_client_op_id:null});
-     if(pendingAdjustmentId&&fingerprint!==pendingAdjustmentPayload){
-      feedback.textContent="Hay una operación pendiente de verificar. Volvé a intentar la misma o consultá Existencias antes de cambiar los datos.";
-      return;
-     }
-     const previous=oldQuantity===null?"Sin registrar":String(oldQuantity);
-     if(!confirm("¿Cambiar "+article.nombre+" en "+(locationId===1?"Oficina":"Bodega")+" de "+previous+" a "+newQuantity+"? El ajuste quedará registrado en el historial."))return;
-     if(!pendingAdjustmentId){pendingAdjustmentId=crypto.randomUUID();pendingAdjustmentPayload=fingerprint;}
-     params.p_client_op_id=pendingAdjustmentId;
-     save.disabled=true;feedback.textContent="Guardando ajuste autorizado…";
-     try{
-      if(!window.CLNexusActions)throw Error("Motor de operaciones no disponible");
-      const actions=window.CLNexusActions.createNexusActions({client:SB,authorized:()=>!!SB_UID&&!!SB_WID});
-      await actions.execute("adjustStock",params);
-      if(token!==nexusViewEpoch||moduleHub.hidden)return;
-      pendingAdjustmentId=null;pendingAdjustmentPayload=null;
-      feedback.textContent="Cantidad actualizada correctamente. Ajuste registrado.";
-      const fresh=await nexusReader.list("inventory");
-      if(token!==nexusViewEpoch||moduleHub.hidden)return;
-      renderRows(fresh,++requestSequence);
-      refreshPreview();
-      feedback.textContent="Cantidad actualizada correctamente. El historial conserva el valor anterior y el nuevo.";
-     }catch(error){
-      if(token!==nexusViewEpoch)return;
-      feedback.textContent="No se confirmó el ajuste: "+String(error.message||error)+"; si se perdió la conexión, verificá la cantidad antes de repetir.";
-      if(/cantidad cambió|ya es igual/i.test(String(error.message||error))){
-       pendingAdjustmentId=null;pendingAdjustmentPayload=null;
-       try{renderRows(await nexusReader.list("inventory"),++requestSequence)}catch(_){}
-      }
-     }finally{save.disabled=false}
+     event.preventDefault();if(token!==nexusViewEpoch||moduleHub.hidden||!SB_UID||!SB_WID||save.disabled)return;
+     const article=inventoryCache.find(row=>row.id===editItem.value),quantity=Number(editAmount.value);
+     if(!article||!editAmount.value.trim()||!Number.isSafeInteger(quantity)||quantity<0||quantity>100000000){feedback.textContent="Elegí un artículo y una cantidad válida.";return;}
+     if(!confirm("¿Cambiar la existencia total de "+article.nombre+" a "+quantity+"?"))return;
+     save.disabled=true;try{await adjustGeneral(article,quantity,reason.value);if(token!==nexusViewEpoch||moduleHub.hidden)return;const fresh=await nexusReader.list("inventory");renderRows(fresh,++requestSequence);refreshPreview();feedback.textContent="Existencia total actualizada.";}
+     catch(e){feedback.textContent="No se confirmó el ajuste: "+String(e.message||e)+". Recargá existencias antes de repetir.";}finally{save.disabled=false;}
     };
-    clnHubDetail.append(editStockForm);
-    sectionLayout.splice(1,0,["Editar inventario",[editStockForm]]);
-
+    clnHubDetail.append(editStockForm);sectionLayout.splice(1,0,["Editar inventario",[editStockForm]]);
     const importPanel=document.createElement("div");
-    const importIntro=document.createElement("p");importIntro.textContent="Cargá el archivo JSON extraído de MERCADERIA. Revisá las cantidades finales y su distribución. No se importan garantías, ventas ni movimientos históricos.";
+    const importIntro=document.createElement("p");importIntro.textContent="Cargá el JSON de MERCADERIA. Compará el total disponible con el Excel; no necesitás asignar ubicaciones. No incluye garantías.";
     const importFile=document.createElement("input");importFile.type="file";importFile.accept=".json,application/json";importFile.setAttribute("aria-label","Archivo de existencias MERCADERIA");
     const importPreview=document.createElement("button");importPreview.type="button";importPreview.className="g2";importPreview.textContent="Preparar conciliación";
     const importApply=document.createElement("button");importApply.type="button";importApply.className="g2";importApply.textContent="Aplicar ajustes seleccionados";importApply.disabled=true;
-    const importStatus=document.createElement("p");importStatus.setAttribute("role","status");
-    const importList=document.createElement("div");importList.className="cln-adm-table-wrap";
+    const importStatus=document.createElement("p");importStatus.setAttribute("role","status");const importList=document.createElement("div");importList.className="cln-adm-table-wrap";
     importPanel.append(importIntro,importFile,importPreview,importApply,importStatus,importList);
-    let importRows=[];
-    const importNorm=v=>String(v||"").normalize("NFKC").trim().replace(/\s+/g," ").toUpperCase();
-    const importOld=v=>v==null||String(v).trim()===""?null:Number(v);
+    let importRows=[];const importNorm=v=>String(v||"").normalize("NFKC").replaceAll(String.fromCharCode(92),"").trim().replace(/\s+/g," ").toUpperCase();
     const importLive=()=>token===nexusViewEpoch&&!moduleHub.hidden&&!!SB_UID&&!!SB_WID;
     importFile.onchange=()=>{importRows=[];importList.replaceChildren();importApply.disabled=true;importStatus.textContent="Prepará una nueva conciliación.";};
     importPreview.onclick=async()=>{
@@ -3444,57 +3371,34 @@ async function openIndependentModule(id){
      importPreview.disabled=true;importApply.disabled=true;importRows=[];importList.replaceChildren();
      try{
       const file=importFile.files[0];if(file.size>1000000)throw Error("Archivo demasiado grande.");
-      const source=JSON.parse(await file.text());
-      if(!Array.isArray(source)||source.length>500||!source.length)throw Error("Formato de inventario inválido.");
+      const source=JSON.parse(await file.text());if(!Array.isArray(source)||!source.length||source.length>500)throw Error("Formato de inventario inválido.");
       const fresh=await nexusReader.list("inventory");if(!importLive())return;
       const counts=new Map();for(const x of source){const key=importNorm(x?.name);counts.set(key,(counts.get(key)||0)+1);}
       const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow(),body=table.createTBody();
-      for(const label of ["Aplicar","Artículo / celda","Excel","Oficina actual","Bodega actual","Oficina final","Bodega final","Estado"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
+      for(const label of ["Aplicar","Artículo","Actual","Excel","Estado"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
       let skipped=0;
       for(const x of source){
-       const name=importNorm(x?.name),target=x?.qty,cell=String(x?.col||"")+String(x?.row||"");
-       const matches=fresh.filter(a=>importNorm(a.nombre)===name);
-       const tr=body.insertRow();const checkCell=tr.insertCell();tr.insertCell().textContent=(name||"Sin nombre")+" · "+cell;tr.insertCell().textContent=String(target??"");
-       const o=tr.insertCell(),b=tr.insertCell(),no=tr.insertCell(),nb=tr.insertCell(),note=tr.insertCell();
+       const name=importNorm(x?.name),target=x?.qty,matches=fresh.filter(a=>importNorm(a.nombre)===name);
+       const tr=body.insertRow(),cell=tr.insertCell();tr.insertCell().textContent=name||"Sin nombre";const old=tr.insertCell();tr.insertCell().textContent=String(target??"");const note=tr.insertCell();
        if(!name||counts.get(name)!==1||matches.length!==1||!Number.isSafeInteger(target)||target<0||target>100000000){note.textContent=!name?"Sin nombre":counts.get(name)!==1?"Duplicado en Excel":matches.length!==1?"Sin coincidencia única":"Cantidad inválida";skipped++;continue;}
-       const article=matches[0],oldO=importOld(article.oficina),oldB=importOld(article.bodega);
-       o.textContent=oldO??"Sin registrar";b.textContent=oldB??"Sin registrar";
-       if([oldO,oldB].some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0))){note.textContent="Existencias actuales inválidas";skipped++;continue;}
-       const check=document.createElement("input");check.type="checkbox";check.setAttribute("aria-label","Aplicar "+name);checkCell.append(check);
-       const input=()=>{const e=document.createElement("input");e.type="number";e.min="0";e.max="100000000";e.step="1";return e;};
-       const a=input(),d=input();a.setAttribute("aria-label","Oficina final "+name);d.setAttribute("aria-label","Bodega final "+name);no.append(a);nb.append(d);
-       if((oldO??0)+(oldB??0)===target){a.value=oldO??0;d.value=oldB??0;note.textContent="Sin cambio";}
-       else if(oldO!==null&&oldB===null){a.value=target;d.value=0;check.checked=true;note.textContent="Revisar ubicación sugerida";}
-       else if(oldB!==null&&oldO===null){a.value=0;d.value=target;check.checked=true;note.textContent="Revisar ubicación sugerida";}
-       else{note.textContent="Definir distribución y marcar";}
-       importRows.push({id:article.id,name,target,oldO,oldB,a,d,check,note});
+       const article=matches[0],total=generalTotal(article),known=generalKnown(article);
+       old.textContent=known?String(total):"Sin registrar";
+       if(!Number.isSafeInteger(total)||total<0){note.textContent="Cantidad actual inválida";skipped++;continue;}
+       const check=document.createElement("input");check.type="checkbox";check.setAttribute("aria-label","Aplicar "+name);cell.append(check);check.checked=!known||total!==target;note.textContent=check.checked?"Ajuste pendiente":"Sin cambio";
+       importRows.push({article,target,check,note});
       }
-      importList.append(table);importApply.disabled=!importRows.length;importStatus.textContent=importRows.length+" coincidencias únicas; "+skipped+" filas excluidas para revisión. Las sugerencias no se guardan hasta confirmar.";
-     }catch(e){importStatus.textContent="No se preparó la conciliación: "+String(e.message||e);}
-     finally{importPreview.disabled=false;}
+      importList.append(table);importApply.disabled=!importRows.some(x=>x.check.checked);importStatus.textContent=importRows.length+" coincidencias únicas; "+skipped+" filas excluidas para revisión.";
+     }catch(e){importStatus.textContent="No se preparó la conciliación: "+String(e.message||e);}finally{importPreview.disabled=false;}
     };
     importApply.onclick=async()=>{
      if(!importLive()||importApply.disabled)return;
-     const selected=importRows.filter(x=>x.check.checked);const operations=[];
-     for(const x of selected){
-      const a=Number(x.a.value),b=Number(x.d.value);
-      if(!x.a.value.trim()||!x.d.value.trim()||![a,b].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=100000000)||a+b!==x.target){importStatus.textContent="Revisá la distribución de "+x.name+": Oficina + Bodega debe igualar el Excel.";return;}
-      for(const [loc,old,value] of [[1,x.oldO,a],[2,x.oldB,b]])if((old??0)!==value)operations.push({x,loc,old,value});
-     }
-     if(!operations.length){importStatus.textContent="No hay cambios seleccionados.";return;}
-     if(!confirm("¿Aplicar "+operations.length+" ajustes de existencia? Revisá el corte del Excel y las ventas posteriores antes de confirmar. Se conservará el historial."))return;
-     importApply.disabled=true;importPreview.disabled=true;importFile.disabled=true;for(const x of importRows){x.check.disabled=true;x.a.disabled=true;x.d.disabled=true;}
-     let done=0;
-     try{
-      const actions=window.CLNexusActions.createNexusActions({client:SB,authorized:()=>!!SB_UID&&!!SB_WID});
-      for(const op of operations){
-       if(!importLive())throw Error("La sesión cambió.");
-       importStatus.textContent="Guardando "+(done+1)+" de "+operations.length+"…";
-       await actions.execute("adjustStock",{p_item_id:op.x.id,p_location_id:op.loc,p_nueva:op.value,p_esperado:op.old,p_motivo:"Conciliación MERCADERIA — existencias finales",p_client_op_id:crypto.randomUUID()});
-       done++;op.x.note.textContent="Ajuste registrado";
-      }
-      importStatus.textContent=done+" ajustes confirmados por el servidor. Prepará otra conciliación para verificar.";
-     }catch(e){importStatus.textContent=done+" ajustes confirmados; proceso detenido: "+String(e.message||e)+". Prepará otra conciliación antes de reintentar.";}
+     const selected=importRows.filter(x=>x.check.checked);if(!selected.length)return;
+     if(!confirm("¿Actualizar "+selected.length+" artículos según MERCADERIA? Confirmá que el corte del archivo sigue vigente."))return;
+     importApply.disabled=true;importPreview.disabled=true;importFile.disabled=true;for(const x of importRows)x.check.disabled=true;
+     let done=0;try{
+      for(const x of selected){if(!importLive())throw Error("La sesión cambió.");await adjustGeneral(x.article,x.target,"Conciliación MERCADERIA — existencias finales");done++;x.note.textContent="Cantidad confirmada";}
+      importStatus.textContent=done+" artículos confirmados por el servidor.";
+     }catch(e){importStatus.textContent=done+" artículos confirmados; proceso detenido: "+String(e.message||e)+". Prepará otra conciliación.";}
      finally{importPreview.disabled=false;importFile.disabled=false;try{if(importLive())renderRows(await nexusReader.list("inventory"),++requestSequence);}catch(_){}}
     };
     clnHubDetail.append(importPanel);sectionLayout.splice(2,0,["Importar MERCADERIA",[importPanel]]);
@@ -3928,7 +3832,7 @@ async function openIndependentModule(id){
     const lineCommission=document.createElement("input");lineCommission.type="number";lineCommission.required=true;lineCommission.min="0";lineCommission.step="0.01";lineCommission.value="0";lineCommission.placeholder="Comisión por línea (incluye bono)";lineCommission.readOnly=true;
     const remove=document.createElement("button");remove.type="button";remove.className="g2";remove.textContent="Quitar";
     const availability=document.createElement("small");availability.className="cln-field-helper";availability.textContent="Selecciona un artículo para consultar existencias.";
-    const showStock=()=>{const n=stockByItem.get(item.value);availability.textContent=item.value?"Existencias disponibles: "+(n??"Sin dato"):"Selecciona un artículo para consultar existencias.";};
+    const showStock=()=>{const n=stockByItem.get(item.value);availability.textContent=item.value?(n==null?"Existencia sin registrar":n>0?"En existencia: "+n:"Sin existencia: 0"):"Selecciona un artículo para consultar existencias.";};
     const line={wrap,item,qty,price,lineCommission,showStock};contractLines.push(line);
     remove.onclick=()=>{if(contractLines.length<=1)return;contractLines.splice(contractLines.indexOf(line),1);wrap.remove();recalcContractCommission()};
     qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);item.addEventListener("change",showStock);wrap.append(item,availability,qty,price,lineCommission,remove);details.append(wrap);recalcContractCommission();
