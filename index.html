@@ -3425,6 +3425,80 @@ async function openIndependentModule(id){
     };
     clnHubDetail.append(editStockForm);
     sectionLayout.splice(1,0,["Editar inventario",[editStockForm]]);
+
+    const importPanel=document.createElement("div");
+    const importIntro=document.createElement("p");importIntro.textContent="Cargá el archivo JSON extraído de MERCADERIA. Revisá las cantidades finales y su distribución. No se importan garantías, ventas ni movimientos históricos.";
+    const importFile=document.createElement("input");importFile.type="file";importFile.accept=".json,application/json";importFile.setAttribute("aria-label","Archivo de existencias MERCADERIA");
+    const importPreview=document.createElement("button");importPreview.type="button";importPreview.className="g2";importPreview.textContent="Preparar conciliación";
+    const importApply=document.createElement("button");importApply.type="button";importApply.className="g2";importApply.textContent="Aplicar ajustes seleccionados";importApply.disabled=true;
+    const importStatus=document.createElement("p");importStatus.setAttribute("role","status");
+    const importList=document.createElement("div");importList.className="cln-adm-table-wrap";
+    importPanel.append(importIntro,importFile,importPreview,importApply,importStatus,importList);
+    let importRows=[];
+    const importNorm=v=>String(v||"").normalize("NFKC").trim().replace(/\s+/g," ").toUpperCase();
+    const importOld=v=>v==null||String(v).trim()===""?null:Number(v);
+    const importLive=()=>token===nexusViewEpoch&&!moduleHub.hidden&&!!SB_UID&&!!SB_WID;
+    importFile.onchange=()=>{importRows=[];importList.replaceChildren();importApply.disabled=true;importStatus.textContent="Prepará una nueva conciliación.";};
+    importPreview.onclick=async()=>{
+     if(!importLive()||!importFile.files?.[0])return;
+     importPreview.disabled=true;importApply.disabled=true;importRows=[];importList.replaceChildren();
+     try{
+      const file=importFile.files[0];if(file.size>1000000)throw Error("Archivo demasiado grande.");
+      const source=JSON.parse(await file.text());
+      if(!Array.isArray(source)||source.length>500||!source.length)throw Error("Formato de inventario inválido.");
+      const fresh=await nexusReader.list("inventory");if(!importLive())return;
+      const counts=new Map();for(const x of source){const key=importNorm(x?.name);counts.set(key,(counts.get(key)||0)+1);}
+      const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow(),body=table.createTBody();
+      for(const label of ["Aplicar","Artículo / celda","Excel","Oficina actual","Bodega actual","Oficina final","Bodega final","Estado"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
+      let skipped=0;
+      for(const x of source){
+       const name=importNorm(x?.name),target=x?.qty,cell=String(x?.col||"")+String(x?.row||"");
+       const matches=fresh.filter(a=>importNorm(a.nombre)===name);
+       const tr=body.insertRow();const checkCell=tr.insertCell();tr.insertCell().textContent=(name||"Sin nombre")+" · "+cell;tr.insertCell().textContent=String(target??"");
+       const o=tr.insertCell(),b=tr.insertCell(),no=tr.insertCell(),nb=tr.insertCell(),note=tr.insertCell();
+       if(!name||counts.get(name)!==1||matches.length!==1||!Number.isSafeInteger(target)||target<0||target>100000000){note.textContent=!name?"Sin nombre":counts.get(name)!==1?"Duplicado en Excel":matches.length!==1?"Sin coincidencia única":"Cantidad inválida";skipped++;continue;}
+       const article=matches[0],oldO=importOld(article.oficina),oldB=importOld(article.bodega);
+       o.textContent=oldO??"Sin registrar";b.textContent=oldB??"Sin registrar";
+       if([oldO,oldB].some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0))){note.textContent="Existencias actuales inválidas";skipped++;continue;}
+       const check=document.createElement("input");check.type="checkbox";check.setAttribute("aria-label","Aplicar "+name);checkCell.append(check);
+       const input=()=>{const e=document.createElement("input");e.type="number";e.min="0";e.max="100000000";e.step="1";return e;};
+       const a=input(),d=input();a.setAttribute("aria-label","Oficina final "+name);d.setAttribute("aria-label","Bodega final "+name);no.append(a);nb.append(d);
+       if((oldO??0)+(oldB??0)===target){a.value=oldO??0;d.value=oldB??0;note.textContent="Sin cambio";}
+       else if(oldO!==null&&oldB===null){a.value=target;d.value=0;check.checked=true;note.textContent="Revisar ubicación sugerida";}
+       else if(oldB!==null&&oldO===null){a.value=0;d.value=target;check.checked=true;note.textContent="Revisar ubicación sugerida";}
+       else{note.textContent="Definir distribución y marcar";}
+       importRows.push({id:article.id,name,target,oldO,oldB,a,d,check,note});
+      }
+      importList.append(table);importApply.disabled=!importRows.length;importStatus.textContent=importRows.length+" coincidencias únicas; "+skipped+" filas excluidas para revisión. Las sugerencias no se guardan hasta confirmar.";
+     }catch(e){importStatus.textContent="No se preparó la conciliación: "+String(e.message||e);}
+     finally{importPreview.disabled=false;}
+    };
+    importApply.onclick=async()=>{
+     if(!importLive()||importApply.disabled)return;
+     const selected=importRows.filter(x=>x.check.checked);const operations=[];
+     for(const x of selected){
+      const a=Number(x.a.value),b=Number(x.d.value);
+      if(!x.a.value.trim()||!x.d.value.trim()||![a,b].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=100000000)||a+b!==x.target){importStatus.textContent="Revisá la distribución de "+x.name+": Oficina + Bodega debe igualar el Excel.";return;}
+      for(const [loc,old,value] of [[1,x.oldO,a],[2,x.oldB,b]])if((old??0)!==value)operations.push({x,loc,old,value});
+     }
+     if(!operations.length){importStatus.textContent="No hay cambios seleccionados.";return;}
+     if(!confirm("¿Aplicar "+operations.length+" ajustes de existencia? Revisá el corte del Excel y las ventas posteriores antes de confirmar. Se conservará el historial."))return;
+     importApply.disabled=true;importPreview.disabled=true;importFile.disabled=true;for(const x of importRows){x.check.disabled=true;x.a.disabled=true;x.d.disabled=true;}
+     let done=0;
+     try{
+      const actions=window.CLNexusActions.createNexusActions({client:SB,authorized:()=>!!SB_UID&&!!SB_WID});
+      for(const op of operations){
+       if(!importLive())throw Error("La sesión cambió.");
+       importStatus.textContent="Guardando "+(done+1)+" de "+operations.length+"…";
+       await actions.execute("adjustStock",{p_item_id:op.x.id,p_location_id:op.loc,p_nueva:op.value,p_esperado:op.old,p_motivo:"Conciliación MERCADERIA — existencias finales",p_client_op_id:crypto.randomUUID()});
+       done++;op.x.note.textContent="Ajuste registrado";
+      }
+      importStatus.textContent=done+" ajustes confirmados por el servidor. Prepará otra conciliación para verificar.";
+     }catch(e){importStatus.textContent=done+" ajustes confirmados; proceso detenido: "+String(e.message||e)+". Prepará otra conciliación antes de reintentar.";}
+     finally{importPreview.disabled=false;importFile.disabled=false;try{if(importLive())renderRows(await nexusReader.list("inventory"),++requestSequence);}catch(_){}}
+    };
+    clnHubDetail.append(importPanel);sectionLayout.splice(2,0,["Importar MERCADERIA",[importPanel]]);
+
    }
 
   }
