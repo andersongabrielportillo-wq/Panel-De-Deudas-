@@ -2394,7 +2394,7 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  salesPanel.append(...salesNodes.filter(Boolean));reportPanel.append(report);detailsPanel.append(details);registerPanel.append(searchForm,searchStatus,results);
  const period=el("div");period.append(form,status);
  host.replaceChildren(tabs,period,reportPanel,salesPanel,detailsPanel,registerPanel);
- let data=null,blocks=[],loading=false,searching=false,writing=false,selected="resumen";
+ let data=null,blocks=[],loading=false,searching=false,writing=false,selected="resumen",reloadNeeded=false;
  const choices=[["resumen","Resumen",reportPanel],["ventas","Ventas",salesPanel],["cancelada","Canceladas",detailsPanel],["devolucion","Devoluciones",detailsPanel],["depurada","Depuradas",detailsPanel],["registro","Registrar cierre",registerPanel]];
  const tabButtons=choices.map(([key,label,panel])=>{const btn=button(label);btn.classList.add("cln-subtab");btn.setAttribute("role","tab");btn.id="clnLibroTab_"+key;btn.setAttribute("aria-controls",panel.id||("clnLibroPanel_"+key));panel.id=btn.getAttribute("aria-controls");panel.setAttribute("role","tabpanel");btn.onclick=()=>selectTab(key);tabs.append(btn);return btn;});
  function selectTab(key){if(writing)return;selected=key;const isDetail=["cancelada","devolucion","depurada"].includes(key);for(let i=0;i<choices.length;i++){const on=choices[i][0]===key;tabButtons[i].setAttribute("aria-selected",String(on));tabButtons[i].tabIndex=on?0:-1;}
@@ -2406,15 +2406,16 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  const wrap=t=>{const w=el("div",null,"cln-adm-table-wrap");w.append(t);return w;};
  const names={ventas:"Ventas vigentes",cancelada:"Canceladas",devolucion:"Devoluciones",depurada:"Depuradas"};
  function drawDetails(){details.replaceChildren();if(!data)return;const rows=data.cierres.filter(x=>!filter.value||x.tipo===filter.value);details.append(wrap(table(["Tipo","Fecha","Fecha venta","Cliente","DUI","Artículo","Ruta","Vendedor","Valor","Prima","Total abonado","Saldo","Último abono","Costo","Depreciación","Com. cobrador","Com. vendedor","Com. supervisor","Estado mercadería","Motivo","Dirección"],rows.map(x=>[names[x.tipo],x.fecha,x.fecha_venta,x.cliente,x.dui,x.articulo,x.ruta,x.vendedor,money(x.valor),money(x.prima),money(Number(x.prima)+Number(x.abonos)),money(x.saldo),x.ultimo_abono==null?"—":money(x.ultimo_abono),...["costo","depreciacion","comision_cobrador","comision_vendedor","comision_supervisor"].map(k=>x[k]==null?"—":money(x[k])),x.estado_mercaderia,x.motivo,x.direccion]))));if(!rows.length)details.append(el("p","Sin cierres registrados en este período."));}
- async function load(){if(!live()||loading)return;loading=true;refresh.disabled=print.disabled=true;status.textContent="Calculando…";try{const {data:d,error}=await SB.rpc("cln_libro_totales_v57",{p_desde:from.value,p_hasta:to.value});if(!live())return;if(error||!d?.totales)throw Error(error?.message||"Reporte no disponible");data=d;
+ async function load(){if(!live())return;if(loading){reloadNeeded=true;return;}loading=true;reloadNeeded=false;refresh.disabled=print.disabled=true;status.textContent="Calculando…";const requestedFrom=from.value,requestedTo=to.value;try{const {data:d,error}=await SB.rpc("cln_libro_totales_v57",{p_desde:requestedFrom,p_hasta:requestedTo});if(!live())return;if(error||!d?.totales)throw Error(error?.message||"Reporte no disponible");data=d;
   const meta=el("p",d.desde+" al "+d.hasta),summary=table(["Concepto","Cantidad","Monto original"],Object.entries(names).map(([k,n])=>[n,d.totales[k].cantidad,money(d.totales[k].monto)]));
   const sales=table(["Ventas vigentes","Cantidad","Monto"],[["Crédito",d.credito.cantidad,money(d.credito.monto)],["Contado",d.contado.cantidad,money(d.contado.monto)]]);
   const dep=d.depuracion_detalle;if(!dep)throw Error("Falta el detalle de depuraciones del servidor");const amount=k=>dep[k]==null?"Pendiente de conciliación":money(dep[k]);const detail=table(["Depuración","Monto"],[["Monto de crédito",amount("monto_credito")],["Prima",amount("prima")],["Abonaron (posterior a prima)",amount("abonos")],["Quedó debiendo",amount("quedo_debiendo")],["Com. cobro registrada",amount("comision_cobro_registrada")],["Com. venta pagada",amount("comision_venta_pagada")],["Costo de mercadería",amount("costo")],["Depreciación",amount("depreciacion")],["Entró a Comercial (estimado)",amount("entro_comercial_estimado")]]);
   const note=el("p","Solo operaciones de CL Nexus; cierres históricos pendientes. Entró a Comercial: fórmula del Excel con comisión de cobro registrada, no necesariamente pagada.");
-  blocks=[el("h3","COMERCIAL LÓPEZ · REPORTE DE VENTAS"),meta,summary,sales,detail,note];report.replaceChildren(...blocks.map(x=>x.tagName==="TABLE"?wrap(x):x));drawDetails();status.textContent="Actualizado";print.disabled=false;
- }catch(e){if(live()){data=null;blocks=[];report.replaceChildren();details.replaceChildren();status.textContent=String(e.message||e);}}finally{loading=false;if(live())refresh.disabled=false;}}
+  blocks=[el("h3","COMERCIAL LÓPEZ · REPORTE DE VENTAS"),meta,summary,sales,detail,note];report.replaceChildren(...blocks.map(x=>x.tagName==="TABLE"?wrap(x):x));drawDetails();status.textContent="Actualizado";print.disabled=from.value!==requestedFrom||to.value!==requestedTo;
+ }catch(e){if(live()){data=null;blocks=[];report.replaceChildren();details.replaceChildren();status.textContent=String(e.message||e);}}finally{loading=false;if(live()){refresh.disabled=false;if(reloadNeeded)void load();}}}
  form.onsubmit=e=>{e.preventDefault();void load();};filter.onchange=drawDetails;
- print.onclick=()=>{if(live()&&data&&!loading)clnPrintCardV52("LIBRO DE VENTAS · REPORTE QUINCENAL",blocks,live);};
+ for(const dateInput of [from,to])dateInput.addEventListener("change",()=>{print.disabled=true;status.textContent="Consulta el nuevo período.";});
+ print.onclick=()=>{if(live()&&data&&!loading&&data.desde===from.value&&data.hasta===to.value)clnPrintCardV52("LIBRO DE VENTAS · REPORTE QUINCENAL",blocks,live);};
  searchForm.onsubmit=async e=>{e.preventDefault();if(searching||writing||!live())return;searching=true;search.disabled=true;results.replaceChildren();searchStatus.textContent="Buscando…";
  try{const {data:rows,error}=await SB.rpc("cln_buscar_cierre_v57",{p_busqueda:query.value.trim()});if(!live())return;if(error||!Array.isArray(rows))throw Error(error?.message||"Consulta inválida");searchStatus.textContent=rows.length+" contratos encontrados";
  for(const row of rows){const card=el("section",null,"cln-adm-detail");card.append(el("strong",row.cliente+" · "+row.articulo),el("p",row.fecha+" · "+row.ruta+" · Valor "+money(row.total)+" · Saldo "+money(row.saldo)));
@@ -2439,6 +2440,7 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  }}results.append(card);}
  }catch(e){if(live())searchStatus.textContent=String(e.message||e);}finally{searching=false;if(live())search.disabled=false;}};
  void load();
+ const syncTimer=setInterval(()=>{if(!live()){clearInterval(syncTimer);return;}if(document.visibilityState==="visible"&&!writing&&!loading&&data&&data.desde===from.value&&data.hasta===to.value)void load();},15000);
 }
 
 function clnOpenAdministrativeProjection(id,token,status){
