@@ -3429,7 +3429,7 @@ async function openIndependentModule(id){
 
   }
   if(kind==="contracts"){
-   // IDs reales ocultos en pantalla: solo se elige el contrato por nombre, DUI o número.
+   // IDs reales ocultos en pantalla: solo se elige el contrato por nombre o DUI.
    function makeContractLookup(mode,onPick){
     const wrapper=document.createElement("div");wrapper.className="cln-contract-picker";
     const label=document.createElement("label");label.textContent=mode==="borrador"?"Buscar contrato borrador":mode==="editar"?"Buscar contrato registrado":"Buscar contrato para registrar prima";
@@ -3458,7 +3458,7 @@ async function openIndependentModule(id){
       const blank=document.createElement("option");blank.value="";blank.textContent="Elegí el contrato";choices.append(blank);
       for(const row of found){
        const opt=document.createElement("option");opt.value=row.id;
-       opt.textContent="N.º "+String(row.numero||"")+" · "+String(row.cliente_nombre||"Cliente")+
+       opt.textContent=String(row.cliente_nombre||"Cliente")+
         " · DUI "+String(row.dui_mostrado||"")+" · "+String(row.fecha||"")+" · "+String(row.estado||"")+
         (mode==="prima"?" · Prima $"+Number(row.prima_monto||0).toFixed(2):"");
        choices.append(opt);
@@ -3478,7 +3478,7 @@ async function openIndependentModule(id){
     find.onclick=()=>{if(timer)clearTimeout(timer);void searchContracts()};
     choices.onchange=()=>{
      const row=found.find(item=>item.id===choices.value)||null;onPick(row);
-     if(row)hint.textContent="Seleccionado: contrato N.º "+String(row.numero||"")+" · "+String(row.cliente_nombre||"");
+     if(row)hint.textContent="Seleccionado: "+String(row.cliente_nombre||"Cliente");
     };
     return {element:wrapper,reset:()=>{if(timer)clearTimeout(timer);field.value="";resetResults();hint.textContent="Escribí al menos 3 caracteres y elegí el contrato correcto."}};
    }
@@ -3663,7 +3663,7 @@ async function openIndependentModule(id){
      confirmForm.insertBefore(identity,draftId);
      allocation.replaceChildren();loadedDraftLines=[];
      const heading=document.createElement("p");heading.className="cln-small-kpi";
-     heading.textContent="Contrato "+String(data.numero||"")+" · "+data.articulos.length+" artículo(s)";
+     heading.textContent="Artículos del contrato: "+data.articulos.length;
      allocation.append(heading);
      for(const entry of data.articulos){
       const detailId=String(entry.detalle_id||""),quantity=Number(entry.cantidad);
@@ -4092,7 +4092,7 @@ async function openIndependentModule(id){
           const items=document.createElement("div");items.className="cln-history-list";
           for(const row of rows){
            const entry=document.createElement("article");entry.className="cln-item-card";
-           const title=document.createElement("strong");title.textContent="Contrato "+String(row.numero||"")+" · "+String(row.cliente_nombre||"Cliente");
+           const title=document.createElement("strong");title.textContent=String(row.cliente_nombre||"Cliente");
            const detail=document.createElement("small");
            detail.textContent=String(row.fecha||"")+" · "+String(row.estado||"")+" · Venta: "+money(row.total_articulos)+" · Comisión: "+money(row.comision);
            entry.append(title,detail);
