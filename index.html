@@ -2045,7 +2045,7 @@ function clnDraftPayrollTotals(base,earnings,deductions){
  const valid=v=>Number.isSafeInteger(v)&&Math.abs(v)<=100000000000;
  const sum=values=>{const present=values.filter(v=>v!==null);if(!present.length)return null;if(!present.every(valid))throw Error("Importe inválido");const total=present.reduce((a,b)=>a+b,0);if(!Number.isSafeInteger(total))throw Error("Total inválido");return total;};
  const gross=sum([...base,...earnings]),discount=sum(deductions);
- return {gross,discount,net:gross===null?null:gross-(discount??0)};
+ return {gross,discount,net:gross===null&&discount===null?null:(gross??0)-(discount??0)};
 }
 // Formula from "Formato de Cobrador", D24. Only used on explicit request.
 function clnCollectionTenPercent(cents){if(cents===null||cents===0)return null;if(!Number.isSafeInteger(cents)||cents<0||cents>100000000000)throw Error("Cobro inválido");return Math.round(cents/10);}
