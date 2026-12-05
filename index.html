@@ -2390,21 +2390,60 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  const filter=el("select");for(const [k,t] of [["","Todos los cierres"],["cancelada","Canceladas"],["devolucion","Devoluciones"],["depurada","Depuraciones"]]){const o=el("option",t);o.value=k;filter.append(o);}
  const details=el("div"),searchForm=el("form",null,"cln-adm-filters"),query=el("input"),search=button("Buscar contrato","submit"),searchStatus=el("p"),results=el("div");query.type="search";query.minLength=2;query.maxLength=150;query.required=true;query.placeholder="Nombre o DUI";field("Cliente",query,searchForm);searchForm.append(search);searchStatus.setAttribute("role","status");
  const tabs=el("div",null,"cln-subtabs");tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","Libro de ventas");
- const salesPanel=el("section",null,"cln-subpanel"),reportPanel=el("section",null,"cln-subpanel"),detailsPanel=el("section",null,"cln-subpanel"),registerPanel=el("section",null,"cln-subpanel");
+ const salesPanel=el("section",null,"cln-subpanel"),reportPanel=el("section",null,"cln-subpanel"),detailsPanel=el("section",null,"cln-subpanel"),registerPanel=el("section",null,"cln-subpanel"),historicalPanel=el("section",null,"cln-subpanel");
  salesPanel.append(...salesNodes.filter(Boolean));reportPanel.append(report);detailsPanel.append(details);registerPanel.append(searchForm,searchStatus,results);
  const period=el("div");period.append(form,status);
- host.replaceChildren(tabs,period,reportPanel,salesPanel,detailsPanel,registerPanel);
+ host.replaceChildren(tabs,period,reportPanel,salesPanel,detailsPanel,registerPanel,historicalPanel);
  let data=null,blocks=[],loading=false,searching=false,writing=false,selected="resumen",reloadNeeded=false;
- const choices=[["resumen","Resumen",reportPanel],["ventas","Ventas",salesPanel],["cancelada","Canceladas",detailsPanel],["devolucion","Devoluciones",detailsPanel],["depurada","Depuradas",detailsPanel],["registro","Registrar cierre",registerPanel]];
+ const choices=[["resumen","Resumen",reportPanel],["ventas","Ventas",salesPanel],["cancelada","Canceladas",detailsPanel],["devolucion","Devoluciones",detailsPanel],["depurada","Depuradas",detailsPanel],["registro","Registrar cierre",registerPanel],["historico","Histórico de cierres",historicalPanel]];
  const tabButtons=choices.map(([key,label,panel])=>{const btn=button(label);btn.classList.add("cln-subtab");btn.setAttribute("role","tab");btn.id="clnLibroTab_"+key;btn.setAttribute("aria-controls",panel.id||("clnLibroPanel_"+key));panel.id=btn.getAttribute("aria-controls");panel.setAttribute("role","tabpanel");btn.onclick=()=>selectTab(key);tabs.append(btn);return btn;});
  function selectTab(key){if(writing)return;selected=key;const isDetail=["cancelada","devolucion","depurada"].includes(key);for(let i=0;i<choices.length;i++){const on=choices[i][0]===key;tabButtons[i].setAttribute("aria-selected",String(on));tabButtons[i].tabIndex=on?0:-1;}
- reportPanel.hidden=key!=="resumen";salesPanel.hidden=key!=="ventas";registerPanel.hidden=key!=="registro";detailsPanel.hidden=!isDetail;period.hidden=key==="ventas"||key==="registro";if(isDetail){filter.value=key;drawDetails();}const current=choices.find(x=>x[0]===key);current[2].setAttribute("aria-labelledby","clnLibroTab_"+key);}
+ reportPanel.hidden=key!=="resumen";salesPanel.hidden=key!=="ventas";registerPanel.hidden=key!=="registro";detailsPanel.hidden=!isDetail;historicalPanel.hidden=key!=="historico";period.hidden=key==="ventas"||key==="registro"||key==="historico";if(key==="historico"&&!historicalPanel.hasChildNodes())openHistoricalLedger();if(isDetail){filter.value=key;drawDetails();}const current=choices.find(x=>x[0]===key);current[2].setAttribute("aria-labelledby","clnLibroTab_"+key);}
  tabs.addEventListener("keydown",e=>{const i=choices.findIndex(x=>x[0]===selected);let j;if(e.key==="ArrowRight")j=(i+1)%choices.length;else if(e.key==="ArrowLeft")j=(i+choices.length-1)%choices.length;else if(e.key==="Home")j=0;else if(e.key==="End")j=choices.length-1;else return;e.preventDefault();selectTab(choices[j][0]);tabButtons[choices.findIndex(x=>x[0]===selected)].focus();});
  selectTab("resumen");
  const live=()=>active()&&host.isConnected;
  const table=(headers,rows)=>{const t=el("table",null,"cln-adm-table"),h=t.createTHead().insertRow();for(const x of headers){const th=el("th",x);th.scope="col";h.append(th);}const body=t.createTBody();for(const row of rows){const tr=body.insertRow();for(const x of row)tr.insertCell().textContent=String(x??"—");}return t;};
  const wrap=t=>{const w=el("div",null,"cln-adm-table-wrap");w.append(t);return w;};
  const names={ventas:"Ventas vigentes",cancelada:"Canceladas",devolucion:"Devoluciones",depurada:"Depuradas"};
+ function openHistoricalLedger(){
+ const title=el("h3","Histórico de cuentas cerradas y descuentos");
+ const description=el("p","Archivo histórico original ya guardado en Supabase. Estos importes no son ventas de la quincena ni se suman a los cierres operativos. Un valor desconocido no equivale a cero; las tarjetas de descuentos no indican necesariamente el importe descontado.");
+ const summary=el("div"),histStatus=el("p");histStatus.setAttribute("role","status");
+ const picker=el("select"),queryHist=el("input"),histForm=el("form",null,"cln-adm-filters"),searchHist=button("Buscar","submit"),printHist=button("Imprimir resumen histórico"),refreshHist=button("Actualizar resumen");
+ const labels={cancelada:"Canceladas",devolucion:"Devoluciones",depurada:"Depuradas",descuento:"Descuentos"};
+ for(const [k,v] of Object.entries(labels)){const option=el("option",v);option.value=k;picker.append(option);}
+ queryHist.type="search";queryHist.placeholder="Nombre del cliente o artículo";queryHist.maxLength=150;
+ field("Categoría",picker,histForm);field("Buscar tarjeta",queryHist,histForm);histForm.append(searchHist);
+ const prevHist=button("Anterior"),nextHist=button("Siguiente"),pageHist=el("span"),result=el("div");
+ const pager=el("div",null,"cln-adm-pager");pager.append(prevHist,pageHist,nextHist);prevHist.disabled=nextHist.disabled=true;printHist.disabled=true;
+ historicalPanel.append(title,description,refreshHist,printHist,summary,histForm,histStatus,result,pager);
+ let hPage=0,hBusy=false,hMore=false,hRows=null,hSearch="",hType=picker.value,hSummaryBusy=false;
+ const shown=v=>v==null?"Sin dato":money(v);
+ const readable=v=>v!=null&&String(v).trim()!==""&&Number.isFinite(Number(v))?money(v):String(v??"Sin dato")||"Sin dato";
+ const histLive=()=>live()&&historicalPanel.isConnected;
+ const get=async(type,q,page)=>{const {data,error}=await SB.rpc("cln_libro_historico_v63",{p_tipo:type,p_busqueda:q,p_pagina:page});if(error||!data)throw Error(error?.message||"Sin respuesta");return data;};
+ const summaryTable=()=>table(["Categoría","Tarjetas","Con valor","Sin valor","Valor original conocido","Saldo anotado conocido","Sin saldo"],hRows.map(x=>[labels[x.tipo]||x.tipo,x.cantidad,x.con_valor,Number(x.cantidad)-Number(x.con_valor),shown(x.monto_conocido),shown(x.saldo_conocido),Number(x.cantidad)-Number(x.con_saldo)]));
+ async function loadSummary(){
+  if(!histLive()||hSummaryBusy)return;hSummaryBusy=true;refreshHist.disabled=true;printHist.disabled=true;summary.textContent="Consultando histórico…";
+  try{const d=await get("resumen","",0);if(!histLive())return;if(!Array.isArray(d.resumen))throw Error("Resumen inválido");hRows=d.resumen;summary.replaceChildren(wrap(summaryTable()),el("p",d.origen));printHist.disabled=false;}
+  catch(e){if(histLive()){hRows=null;summary.textContent="No se pudo consultar el histórico: "+String(e.message||e);}}finally{hSummaryBusy=false;refreshHist.disabled=false;}
+ }
+ async function loadRows(reset=false){
+  if(!histLive()||hBusy)return;if(reset){hPage=0;hType=picker.value;hSearch=queryHist.value.trim();}
+  hBusy=true;searchHist.disabled=prevHist.disabled=nextHist.disabled=picker.disabled=queryHist.disabled=true;histStatus.textContent="Buscando…";
+  try{const d=await get(hType,hSearch,hPage);if(!histLive())return;if(!Array.isArray(d.filas))throw Error("Tarjetas no disponibles");hMore=Boolean(d.hay_mas);
+   result.replaceChildren(wrap(table(["Cliente","Artículo","Vendedor","Valor original","Saldo anotado"],d.filas.map(x=>[x.cliente,x.articulo,x.vendedor,readable(x.valor_original),readable(x.saldo_anotado)]))));
+   histStatus.textContent=Number(d.cantidad)+" tarjetas en "+labels[hType]+". No modifica sus estados.";pageHist.textContent="Página "+(hPage+1);
+  }catch(e){if(histLive()){hMore=false;result.replaceChildren();histStatus.textContent="No se confirmó la consulta: "+String(e.message||e);}}
+  finally{hBusy=false;if(histLive()){picker.disabled=queryHist.disabled=searchHist.disabled=false;prevHist.disabled=hPage===0;nextHist.disabled=!hMore;}}
+ }
+ histForm.onsubmit=e=>{e.preventDefault();void loadRows(true);};picker.onchange=()=>void loadRows(true);
+ prevHist.onclick=()=>{if(!hBusy&&hPage>0){hPage--;void loadRows();}};
+ nextHist.onclick=()=>{if(!hBusy&&hMore){hPage++;void loadRows();}};
+ refreshHist.onclick=()=>void loadSummary();
+ printHist.onclick=()=>{if(histLive()&&hRows)clnPrintCardV52("LIBRO DE VENTAS · ARCHIVO HISTÓRICO",[el("h3","COMERCIAL LÓPEZ"),el("p",description.textContent),summaryTable()],histLive);};
+ void loadSummary();void loadRows(true);
+ }
  function drawDetails(){details.replaceChildren();if(!data)return;const rows=data.cierres.filter(x=>!filter.value||x.tipo===filter.value);details.append(wrap(table(["Tipo","Fecha","Fecha venta","Cliente","DUI","Artículo","Ruta","Vendedor","Valor","Prima","Total abonado","Saldo","Último abono","Costo","Depreciación","Com. cobrador","Com. vendedor","Com. supervisor","Estado mercadería","Motivo","Dirección"],rows.map(x=>[names[x.tipo],x.fecha,x.fecha_venta,x.cliente,x.dui,x.articulo,x.ruta,x.vendedor,money(x.valor),money(x.prima),money(Number(x.prima)+Number(x.abonos)),money(x.saldo),x.ultimo_abono==null?"—":money(x.ultimo_abono),...["costo","depreciacion","comision_cobrador","comision_vendedor","comision_supervisor"].map(k=>x[k]==null?"—":money(x[k])),x.estado_mercaderia,x.motivo,x.direccion]))));if(!rows.length)details.append(el("p","Sin cierres registrados en este período."));}
  async function load(){if(!live())return;if(loading){reloadNeeded=true;return;}loading=true;reloadNeeded=false;refresh.disabled=print.disabled=true;status.textContent="Calculando…";const requestedFrom=from.value,requestedTo=to.value;try{const {data:d,error}=await SB.rpc("cln_libro_totales_v57",{p_desde:requestedFrom,p_hasta:requestedTo});if(!live())return;if(error||!d?.totales)throw Error(error?.message||"Reporte no disponible");data=d;
   const meta=el("p",d.desde+" al "+d.hasta),summary=table(["Concepto","Cantidad","Monto original"],Object.entries(names).map(([k,n])=>[n,d.totales[k].cantidad,money(d.totales[k].monto)]));
