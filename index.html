@@ -2275,7 +2275,7 @@ function clnOpenPayrollCommissions(panel,active,personId,personName,range,onRefr
     msg.textContent="Vendedor: "+data.vendedor+" · "+data.total+" contratos · página "+(page+1);
     const summary=document.createElement("p");summary.textContent="Comisión 9 % del período: "+money(data.base_periodo)+" · Bono de baterías: "+money(data.bono_periodo)+" ("+String(data.unidades_periodo??0)+ " unidades) · Productividad: "+money(data.productividad_periodo)+" · Ventas del período: "+String(data.ventas_periodo??0)+" · Total comisión: "+money(data.comision_registrada)+" · Pendiente a la fecha de consulta (incluye anteriores): "+money(data.pendiente)+" · Pagada durante el período: "+money(data.pagada);content.append(summary);
     const wrap=document.createElement("div");wrap.className="cln-adm-table-wrap";const table=document.createElement("table");table.className="cln-adm-table";
-    const fields=[["fecha","Fecha"],["contrato","Contrato"],["cliente","Cliente"],["articulo","Artículo"],["modalidad","Modalidad"],["venta","Monto contrato"],["comision_base","Comisión 9 %"],["unidades_bateria","Baterías"],["bono_baterias","Bono baterías"],["numero_venta_quincena","N.º venta quincenal"],["bono_productividad","Productividad"],["comision","Total comisión"],["estado","Estado"],["fecha_pago","Fecha de pago"]];
+    const fields=[["fecha","Fecha"],["cliente","Cliente"],["articulo","Artículo"],["modalidad","Modalidad"],["venta","Monto contrato"],["comision_base","Comisión 9 %"],["unidades_bateria","Baterías"],["bono_baterias","Bono baterías"],["numero_venta_quincena","N.º venta quincenal"],["bono_productividad","Productividad"],["comision","Total comisión"],["estado","Estado"],["fecha_pago","Fecha de pago"]];
     const head=table.createTHead().insertRow();for(const [,label] of fields){const th=document.createElement("th");th.textContent=label;th.scope="col";head.append(th);}
     const actionHead=document.createElement("th");actionHead.scope="col";actionHead.textContent="Registro de pago";head.append(actionHead);
     const body=table.createTBody();
@@ -2446,8 +2446,8 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
 function clnOpenAdministrativeProjection(id,token,status){
  const kind={clnHubLedger:"libro",clnHubRoutes:"rutas",clnHubPayroll:"planillas"}[id];
  const fields={
- libro:[["venta","N°"],["fecha","Fecha"],["cliente","Cliente"],["articulo","Artículo"],["total","Valor","money"],["prima","Prima","money"],["ruta","Ruta"],["vendedor","Vendedor"],["modalidad","Modalidad"],["contrato","Contrato"],["origen","Origen"],["estado","Estado"]],
- rutas:[["ruta","Ruta"],["cliente","Cliente"],["contrato","Contrato"],["frecuencia","Frecuencia"],["dia_cobro","Día de cobro"],["plan","Plan"],["fecha_plan","Fecha del plan"],["cuota","Cuota","money"],["total","Venta","money"],["prima_recibida","Prima recibida","money"],["abonos","Abonos","money"],["saldo_pendiente","Saldo pendiente","money"]],
+ libro:[["venta","N°"],["fecha","Fecha"],["cliente","Cliente"],["articulo","Artículo"],["total","Valor","money"],["prima","Prima","money"],["ruta","Ruta"],["vendedor","Vendedor"],["modalidad","Modalidad"],["origen","Origen"],["estado","Estado"]],
+ rutas:[["ruta","Ruta"],["cliente","Cliente"],["frecuencia","Frecuencia"],["dia_cobro","Día de cobro"],["plan","Plan"],["fecha_plan","Fecha del plan"],["cuota","Cuota","money"],["total","Venta","money"],["prima_recibida","Prima recibida","money"],["abonos","Abonos","money"],["saldo_pendiente","Saldo pendiente","money"]],
  planillas:[["vendedor","Trabajador"],["contratos","Contratos"],["ventas_confirmadas","Ventas confirmadas","money"],["comision_registrada","Comisión por ventas","money"]]
  }[kind];
  const form=document.createElement("form");form.className="cln-adm-filters";
@@ -2531,17 +2531,17 @@ function clnOpenAdministrativeProjection(id,token,status){
      if(!Array.isArray(rows)||!rows.length||rows.length>500)throw Error("Formato de abonos no válido.");
      const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow(),body=table.createTBody();
      for(const title of ["Aplicar","Ruta","Cliente","Artículo","Fecha","Abono","Saldo final","Resultado"]){const th=document.createElement("th");th.textContent=title;head.append(th);}
-     let ready=0,amount=0,index=0;wrap.append(table);
+     let ready=0,amount=0,index=0,already=0,alreadyAmount=0;wrap.append(table);
      for(const row of rows){
       if(!live())return;
       message.textContent="Conciliando "+(++index)+" / "+rows.length+"…";
       const tr=body.insertRow(),pick=tr.insertCell();
       for(const value of [row.hoja,row.cliente,row.articulo,row.fecha,money.format(Number(row.monto_centavos)/100),money.format(Number(row.saldo_despues_centavos)/100)])tr.insertCell().textContent=String(value??"");
       const note=tr.insertCell();let result;try{result=await check(row,false);}catch(e){note.textContent="Error: "+String(e.message||e);continue;}
-      if(!live())return;note.textContent=result.estado;
+      if(!live())return;note.textContent=result.estado;if(result.estado==="Ya registrado"){already++;alreadyAmount+=Number(row.monto_centavos);note.textContent="Ya guardado · no repetir";}
       if(result.estado==="Listo"){const box=document.createElement("input");box.type="checkbox";box.checked=true;box.setAttribute("aria-label","Registrar abono de "+row.cliente);pick.append(box);prepared.push({row,box,note});ready++;amount+=Number(row.monto_centavos);}
      }
-     message.textContent=ready+" abonos conciliados ("+money.format(amount/100)+"); "+(rows.length-ready)+" fuera de carga automática. Revisá y confirma.";apply.disabled=!ready;
+     message.textContent=already+" abonos ya guardados ("+money.format(alreadyAmount/100)+"); "+ready+" nuevos listos ("+money.format(amount/100)+"); "+(rows.length-ready-already)+" requieren revisión. Los ya guardados no se vuelven a importar.";apply.disabled=!ready;
     }catch(e){message.textContent="No se pudo conciliar: "+String(e.message||e);}finally{running=false;preview.disabled=false;file.disabled=false;}
    };
    apply.onclick=async()=>{
@@ -2617,7 +2617,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  function showPayments(row){
   if(pendingPayment){status.textContent="Hay un abono pendiente de verificar; reintentá la misma operación antes de cambiar de contrato.";return;}
   const seq=++selection;detailPanel.replaceChildren();
-  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · CONTRATO: "+row.contrato+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);const cardHeader=document.createElement("div");detailPanel.append(cardHeader);detailPanel.scrollIntoView({block:"start",behavior:"smooth"});
+  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);const cardHeader=document.createElement("div");detailPanel.append(cardHeader);detailPanel.scrollIntoView({block:"start",behavior:"smooth"});
   const paymentForm=document.createElement("form");paymentForm.className="cln-adm-filters";
   const add=(label,type)=>{const wrap=document.createElement("label");wrap.textContent=label;const input=document.createElement("input");input.type=type;input.required=true;wrap.append(input);paymentForm.append(wrap);return input;};
   const amount=add("Monto","number");amount.min="0.01";amount.step="0.01";amount.max=String(row.saldo_pendiente);
@@ -2653,7 +2653,7 @@ function clnOpenAdministrativeProjection(id,token,status){
     const {data,error}=await SB.rpc("cln_consultar_abonos_tarjeta",{p_contrato:row.contrato_id,p_pagina:historyPage});
     if(!active()||seq!==selection||request!==historySeq)return;
     if(error||!Array.isArray(data?.filas)||!Number.isFinite(Number(data.saldo_pendiente)))throw Error(error?.message||"Respuesta no válida");
-    info.textContent="RUTA: "+(row.ruta||"")+" · CONTRATO: "+row.contrato+" · VALOR: "+money.format(Number(data.total))+" · PRIMA RECIBIDA: "+money.format(Number(data.prima))+" · ABONOS: "+money.format(Number(data.abonos))+" · RESTA: "+money.format(Number(data.saldo_pendiente));
+    info.textContent="RUTA: "+(row.ruta||"")+" · VALOR: "+money.format(Number(data.total))+" · PRIMA RECIBIDA: "+money.format(Number(data.prima))+" · ABONOS: "+money.format(Number(data.abonos))+" · RESTA: "+money.format(Number(data.saldo_pendiente));
     amount.max=String(Math.max(0,Number(data.saldo_pendiente)));submit.disabled=Number(data.saldo_pendiente)<=0;
     history.replaceChildren();const heading=document.createElement("h5");heading.textContent="Abonos · "+data.cantidad+" registros";history.append(heading);
     const note=document.createElement("p");note.textContent="Resta reconstruida por fecha de abono, descontando la prima recibida actualmente. No representa necesariamente el saldo histórico si se modificó la prima posteriormente.";history.append(note);
