@@ -1,0 +1,81 @@
+name: Publicar CL Nexus v57 - Libro de ventas y planillas
+on:
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Publicar en producción después de validar (desmarcado: solo validar)'
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: cln-pages-deployment
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '9dad6c856bea463daa362274fc57f63a12518d29'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar v57 y compatibilidad del shell
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = '9dad6c856bea463daa362274fc57f63a12518d29'
+          node --check sw.js
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const assert = require('node:assert/strict');
+          const html = fs.readFileSync('index.html','utf8');
+          const sw = fs.readFileSync('sw.js','utf8');
+          const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
+          for(const marker of ['const DEBT_GATE_ENABLED=true;','await controller.open(password);','cln_registrar_cierre_v57','cln_cancelar_cuenta_v57','cln_libro_totales_v57','cln_planilla_detalle_v57','cln_buscar_cierre_v57','clnOpenLibroV57','clnPrintCardV52','clnOpenRouteReportV56','cln_mover_tarjeta_v55','cln_editar_cobro_v54','cln_editar_contrato_v53','cln_anticipos_v52','inv_registrar_contrato_integrado','cln_existencias_contratos_v49','cln_supervision_v50','cln_primas_v51','Math.max(0,total-Math.round((Number(deposit.value)||0)*100))','...(returnCents?[returnCents]:[])','reloadNeeded','syncTimer','data.desde===from.value&&data.hasta===to.value']) assert.ok(html.includes(marker),marker);
+          assert.equal((html.match(/id="authLogin"/g)||[]).length,1);
+          assert.ok(sw.includes('panel-de-deudas-shell-v57-libro-ventas'));
+          assert.ok(sw.includes('if (url.origin !== self.location.origin) return'));
+          assert.equal(manifest.start_url,'./');
+          assert.equal(manifest.scope,'./');
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
+          assert.ok(scripts.length>=3);
+          for(const code of scripts)new vm.Script(code);
+          const code=html.match(/function clnDraftPayrollTotals\(base,earnings,deductions\)\{[\s\S]*?\n\}/)[0];
+          const calc=vm.runInNewContext(code+';clnDraftPayrollTotals');
+          for(const [base,earn,disc,expected] of [[[20000],[],[12000],8000],[[20000],[230],[230],20000],[[20000],[],[230],19770],[[null],[],[230],-230],[[null],[],[],null],[[20000],[230],[1980,230],18020]])assert.equal(calc(base,earn,disc).net,expected);
+          console.log('Validaciones estáticas y cálculo de planilla v57 aprobadas.');
+          NODE
+      - name: Empaquetar exclusivamente el shell publico
+        run: |
+          set -eu
+          mkdir -p _pages_cln/icons
+          cp index.html sw.js manifest.webmanifest _pages_cln/
+          for f in cl-nexus-reader.cjs cl-nexus-actions.cjs cln-http-auth-probe.cjs debt-gate-client.cjs debt-module-controller.cjs debt-cache-preflight.cjs debt-legacy-backup.cjs debt-encrypted-backup.cjs; do
+            node --check "$f"
+            cp "$f" _pages_cln/
+          done
+          cp icons/icon-192.png icons/icon-512.png _pages_cln/icons/
+          touch _pages_cln/.nojekyll
+          git rev-parse HEAD > _pages_cln/cln-version.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages_cln
+  deploy:
+    if: ${{ inputs.publicar }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: build
+    steps:
+      - name: Publicar CL Nexus v57
+        id: deployment
+        uses: actions/deploy-pages@v4
