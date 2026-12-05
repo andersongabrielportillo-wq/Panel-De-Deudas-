@@ -2376,7 +2376,7 @@ function clnOpenSupervisorReportV50(panel,active,range){
  refresh.onclick=()=>void load();prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};next.onclick=()=>{if(!busy&&more){page++;void load();}};void load();
 }
 
-function clnOpenLibroV57(host,active,onChanged){
+function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt!=null)x.textContent=String(txt);if(cls)x.className=cls;return x;};
  const button=(label,type="button")=>{const b=el("button",label,"g2");b.type=type;return b;};
  const fmt=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}),money=x=>fmt.format(Number(x));
@@ -2389,8 +2389,18 @@ function clnOpenLibroV57(host,active,onChanged){
  form.append(refresh,print);print.disabled=true;status.setAttribute("role","status");
  const filter=el("select");for(const [k,t] of [["","Todos los cierres"],["cancelada","Canceladas"],["devolucion","Devoluciones"],["depurada","Depuraciones"]]){const o=el("option",t);o.value=k;filter.append(o);}
  const details=el("div"),searchForm=el("form",null,"cln-adm-filters"),query=el("input"),search=button("Buscar contrato","submit"),searchStatus=el("p"),results=el("div");query.type="search";query.minLength=2;query.maxLength=150;query.required=true;query.placeholder="Nombre o DUI";field("Cliente",query,searchForm);searchForm.append(search);searchStatus.setAttribute("role","status");
- host.replaceChildren(el("h4","Libro de ventas · Resumen quincenal"),form,status,report,filter,details,el("h4","Registrar cancelación, devolución o depuración"),searchForm,searchStatus,results);
- let data=null,blocks=[],loading=false,searching=false,writing=false;
+ const tabs=el("div",null,"cln-subtabs");tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","Libro de ventas");
+ const salesPanel=el("section",null,"cln-subpanel"),reportPanel=el("section",null,"cln-subpanel"),detailsPanel=el("section",null,"cln-subpanel"),registerPanel=el("section",null,"cln-subpanel");
+ salesPanel.append(...salesNodes.filter(Boolean));reportPanel.append(report);detailsPanel.append(details);registerPanel.append(searchForm,searchStatus,results);
+ const period=el("div");period.append(form,status);
+ host.replaceChildren(tabs,period,reportPanel,salesPanel,detailsPanel,registerPanel);
+ let data=null,blocks=[],loading=false,searching=false,writing=false,selected="resumen";
+ const choices=[["resumen","Resumen",reportPanel],["ventas","Ventas",salesPanel],["cancelada","Canceladas",detailsPanel],["devolucion","Devoluciones",detailsPanel],["depurada","Depuradas",detailsPanel],["registro","Registrar cierre",registerPanel]];
+ const tabButtons=choices.map(([key,label,panel])=>{const btn=button(label);btn.classList.add("cln-subtab");btn.setAttribute("role","tab");btn.id="clnLibroTab_"+key;btn.setAttribute("aria-controls",panel.id||("clnLibroPanel_"+key));panel.id=btn.getAttribute("aria-controls");panel.setAttribute("role","tabpanel");btn.onclick=()=>selectTab(key);tabs.append(btn);return btn;});
+ function selectTab(key){if(writing)return;selected=key;const isDetail=["cancelada","devolucion","depurada"].includes(key);for(let i=0;i<choices.length;i++){const on=choices[i][0]===key;tabButtons[i].setAttribute("aria-selected",String(on));tabButtons[i].tabIndex=on?0:-1;}
+ reportPanel.hidden=key!=="resumen";salesPanel.hidden=key!=="ventas";registerPanel.hidden=key!=="registro";detailsPanel.hidden=!isDetail;period.hidden=key==="ventas"||key==="registro";if(isDetail){filter.value=key;drawDetails();}const current=choices.find(x=>x[0]===key);current[2].setAttribute("aria-labelledby","clnLibroTab_"+key);}
+ tabs.addEventListener("keydown",e=>{const i=choices.findIndex(x=>x[0]===selected);let j;if(e.key==="ArrowRight")j=(i+1)%choices.length;else if(e.key==="ArrowLeft")j=(i+choices.length-1)%choices.length;else if(e.key==="Home")j=0;else if(e.key==="End")j=choices.length-1;else return;e.preventDefault();selectTab(choices[j][0]);tabButtons[choices.findIndex(x=>x[0]===selected)].focus();});
+ selectTab("resumen");
  const live=()=>active()&&host.isConnected;
  const table=(headers,rows)=>{const t=el("table",null,"cln-adm-table"),h=t.createTHead().insertRow();for(const x of headers){const th=el("th",x);th.scope="col";h.append(th);}const body=t.createTBody();for(const row of rows){const tr=body.insertRow();for(const x of row)tr.insertCell().textContent=String(x??"—");}return t;};
  const wrap=t=>{const w=el("div",null,"cln-adm-table-wrap");w.append(t);return w;};
@@ -2454,7 +2464,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  for(const b of [prev,next]){b.type="button";b.className="g2";b.disabled=true;}
  prev.textContent="Anterior";next.textContent="Siguiente";pager.append(prev,pageLabel,next);
  const detailPanel=document.createElement("div");detailPanel.className="cln-adm-detail";
- if(kind==="libro"){const note=document.createElement("p");note.className="cln-empty";note.textContent="Los registros del Excel histórico son de consulta; su estado de cobro y anulación está pendiente de conciliar. No afectan existencias ni planillas. Selecciona fechas hasta el 31/10/2026 para consultarlos.";clnHubDetail.append(note);const quick=document.createElement("button");quick.type="button";quick.className="g2";quick.textContent="Ver octubre 2026";quick.onclick=()=>{from.value="2026-10-01";to.value="2026-10-31";form.requestSubmit()};form.append(quick);}
+ let ledgerNote=null;if(kind==="libro"){const note=document.createElement("p");ledgerNote=note;note.className="cln-empty";note.textContent="Excel histórico: consulta hasta el 31/10/2026; pendiente de conciliar.";clnHubDetail.append(note);const quick=document.createElement("button");quick.type="button";quick.className="g2";quick.textContent="Ver octubre 2026";quick.onclick=()=>{from.value="2026-10-01";to.value="2026-10-31";form.requestSubmit()};form.append(quick);}
  const payrollSearch=document.createElement("input");payrollSearch.type="search";payrollSearch.placeholder="Buscar por nombre o apellido";payrollSearch.setAttribute("aria-label","Buscar persona en planillas");payrollSearch.className="cln-payroll-search";
  const searchArea=document.createElement("div");searchArea.className="cln-payroll-search-area";
  const resultsCount=document.createElement("p");resultsCount.setAttribute("role","status");
@@ -2468,7 +2478,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  payrollSearch.oninput=filterPayroll;
  const active=()=>token===nexusViewEpoch&&!moduleHub.hidden&&!!SB_UID&&!!SB_WID;
  const money=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
- if(kind==="libro"){const section=document.createElement("section");section.className="cln-adm-detail";clnHubDetail.insertBefore(section,form);clnOpenLibroV57(section,active,()=>form.requestSubmit());}
+ if(kind==="libro"){const section=document.createElement("section");section.className="cln-adm-detail";clnHubDetail.insertBefore(section,form);clnOpenLibroV57(section,active,()=>form.requestSubmit(),[ledgerNote,form,list,pager,detailPanel]);}
  let showHistoricalSearch=()=>{},openRouteArchive=()=>{}, refreshRouteTotals=async()=>{}, selectedRoute="";
  if(kind==="rutas"){
  const totals=document.createElement("section");totals.className="cln-adm-detail";clnHubDetail.insertBefore(totals,form);
