@@ -2509,6 +2509,53 @@ function clnOpenAdministrativeProjection(id,token,status){
    const path=document.createElementNS("http://www.w3.org/2000/svg","path");path.setAttribute("d",iconPath);svg.append(path);
    const label=document.createElement("span");label.textContent=button.textContent;button.replaceChildren(svg,label);routeActions.append(button);return label;
   };
+  const excelImportButton=document.createElement("button");excelImportButton.type="button";excelImportButton.className="g2";excelImportButton.textContent="Importar abonos de Excel";
+  const excelImportPanel=document.createElement("section");excelImportPanel.hidden=true;excelImportButton.setAttribute("aria-expanded","false");addRouteAction(excelImportButton,"M3 3h18v18H3z M7 11l5 5 5-5 M12 5v11");routeActions.append(excelImportPanel);
+  excelImportButton.onclick=()=>{
+   if(!active())return;excelImportPanel.hidden=!excelImportPanel.hidden;excelImportButton.setAttribute("aria-expanded",String(!excelImportPanel.hidden));if(excelImportPanel.hidden||excelImportPanel.hasChildNodes())return;
+   const info=document.createElement("p");info.textContent="Cargá el JSON de prevalidación de abonos. Se comprueba cliente, artículo, saldo, fecha y cobrador. Las primas y tarjetas cerradas quedan fuera. Los cobros confirmados actualizan la tarjeta, reportes y comisión del cobrador.";
+   const file=document.createElement("input");file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label","Archivo de abonos Excel");
+   const preview=document.createElement("button"),apply=document.createElement("button");for(const b of [preview,apply]){b.type="button";b.className="g2";}preview.textContent="Conciliar abonos";apply.textContent="Registrar abonos conciliados";apply.disabled=true;
+   const message=document.createElement("p");message.setAttribute("role","status");const wrap=document.createElement("div");wrap.className="cln-adm-table-wrap";
+   excelImportPanel.append(info,file,preview,apply,message,wrap);
+   let prepared=[],running=false;
+   const live=()=>active()&&excelImportPanel.isConnected;
+   const check=async(row,write)=>{const {data,error}=await SB.rpc("cln_conciliar_abono_excel_v61",{p_registro:row,p_aplicar:write});if(error||typeof data?.estado!=="string")throw Error(error?.message||"Respuesta no válida");return data;};
+   file.onchange=()=>{prepared=[];wrap.replaceChildren();apply.disabled=true;message.textContent="Conciliá el archivo antes de registrar.";};
+   preview.onclick=async()=>{
+    if(!live()||running||!file.files?.[0])return;
+    running=true;preview.disabled=true;apply.disabled=true;file.disabled=true;prepared=[];wrap.replaceChildren();
+    try{
+     if(file.files[0].size>1000000)throw Error("Archivo demasiado grande.");
+     const payload=JSON.parse(await file.files[0].text()),rows=payload.abonos;
+     if(!Array.isArray(rows)||!rows.length||rows.length>500)throw Error("Formato de abonos no válido.");
+     const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow(),body=table.createTBody();
+     for(const title of ["Aplicar","Ruta","Cliente","Artículo","Fecha","Abono","Saldo final","Resultado"]){const th=document.createElement("th");th.textContent=title;head.append(th);}
+     let ready=0,amount=0,index=0;wrap.append(table);
+     for(const row of rows){
+      if(!live())return;
+      message.textContent="Conciliando "+(++index)+" / "+rows.length+"…";
+      const tr=body.insertRow(),pick=tr.insertCell();
+      for(const value of [row.hoja,row.cliente,row.articulo,row.fecha,money.format(Number(row.monto_centavos)/100),money.format(Number(row.saldo_despues_centavos)/100)])tr.insertCell().textContent=String(value??"");
+      const note=tr.insertCell();let result;try{result=await check(row,false);}catch(e){note.textContent="Error: "+String(e.message||e);continue;}
+      if(!live())return;note.textContent=result.estado;
+      if(result.estado==="Listo"){const box=document.createElement("input");box.type="checkbox";box.checked=true;box.setAttribute("aria-label","Registrar abono de "+row.cliente);pick.append(box);prepared.push({row,box,note});ready++;amount+=Number(row.monto_centavos);}
+     }
+     message.textContent=ready+" abonos conciliados ("+money.format(amount/100)+"); "+(rows.length-ready)+" fuera de carga automática. Revisá y confirma.";apply.disabled=!ready;
+    }catch(e){message.textContent="No se pudo conciliar: "+String(e.message||e);}finally{running=false;preview.disabled=false;file.disabled=false;}
+   };
+   apply.onclick=async()=>{
+    if(!live()||running)return;const selected=prepared.filter(x=>x.box.checked);if(!selected.length)return;
+    if(!confirm("¿Registrar "+selected.length+" abonos conciliados? Se incorporarán al historial y a los reportes de cobros."))return;
+    running=true;apply.disabled=true;preview.disabled=true;file.disabled=true;for(const x of prepared)x.box.disabled=true;
+    let saved=0,other=0;
+    try{
+     for(const x of selected){if(!live())return;message.textContent="Procesando "+(saved+other+1)+" / "+selected.length+"…";try{const result=await check(x.row,true);x.note.textContent=result.estado;if(result.estado==="Registrado")saved++;else other++;}catch(e){x.note.textContent="No confirmado: "+String(e.message||e);other++;}}
+     message.textContent=saved+" abonos registrados; "+other+" omitidos o no confirmados. Conciliá otra vez antes de reintentar.";
+     if(live()){void refreshRouteTotals();form.requestSubmit();}
+    }finally{running=false;preview.disabled=false;file.disabled=false;}
+   };
+  };
   const historicButton=document.createElement("button");historicButton.type="button";historicButton.className="g2";historicButton.textContent="Consultar tarjetas históricas";
   const historicPanel=document.createElement("section");historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");
   const historicLabel=addRouteAction(historicButton,"M3 5h18v14H3z M3 10h18 M7 15h3");routeActions.append(historicPanel);
