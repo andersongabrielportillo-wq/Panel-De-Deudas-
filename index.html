@@ -2398,13 +2398,38 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  const choices=[["resumen","Resumen",reportPanel],["ventas","Ventas",salesPanel],["cancelada","Canceladas",detailsPanel],["devolucion","Devoluciones",detailsPanel],["depurada","Depuradas",detailsPanel],["registro","Registrar cierre",registerPanel],["historico","Histórico de cierres",historicalPanel]];
  const tabButtons=choices.map(([key,label,panel])=>{const btn=button(label);btn.classList.add("cln-subtab");btn.setAttribute("role","tab");btn.id="clnLibroTab_"+key;btn.setAttribute("aria-controls",panel.id||("clnLibroPanel_"+key));panel.id=btn.getAttribute("aria-controls");panel.setAttribute("role","tabpanel");btn.onclick=()=>selectTab(key);tabs.append(btn);return btn;});
  function selectTab(key){if(writing)return;selected=key;const isDetail=["cancelada","devolucion","depurada"].includes(key);for(let i=0;i<choices.length;i++){const on=choices[i][0]===key;tabButtons[i].setAttribute("aria-selected",String(on));tabButtons[i].tabIndex=on?0:-1;}
- reportPanel.hidden=key!=="resumen";salesPanel.hidden=key!=="ventas";registerPanel.hidden=key!=="registro";detailsPanel.hidden=!isDetail;historicalPanel.hidden=key!=="historico";period.hidden=key==="ventas"||key==="registro"||key==="historico";if(key==="historico"&&!historicalPanel.hasChildNodes())openHistoricalLedger();if(isDetail){filter.value=key;drawDetails();}const current=choices.find(x=>x[0]===key);current[2].setAttribute("aria-labelledby","clnLibroTab_"+key);}
+ reportPanel.hidden=key!=="resumen";salesPanel.hidden=key!=="ventas";registerPanel.hidden=key!=="registro";detailsPanel.hidden=!isDetail;historicalPanel.hidden=key!=="historico";period.hidden=key==="ventas"||key==="registro"||key==="historico";if(key==="historico"&&!historicalPanel.hasChildNodes())openHistoricalLedger();if(key==="ventas"&&!salesPanel.querySelector("[data-cln-active-ledger]")){openActiveLedger();salesPanel.firstElementChild.dataset.clnActiveLedger="1";}if(isDetail){filter.value=key;drawDetails();}const current=choices.find(x=>x[0]===key);current[2].setAttribute("aria-labelledby","clnLibroTab_"+key);}
  tabs.addEventListener("keydown",e=>{const i=choices.findIndex(x=>x[0]===selected);let j;if(e.key==="ArrowRight")j=(i+1)%choices.length;else if(e.key==="ArrowLeft")j=(i+choices.length-1)%choices.length;else if(e.key==="Home")j=0;else if(e.key==="End")j=choices.length-1;else return;e.preventDefault();selectTab(choices[j][0]);tabButtons[choices.findIndex(x=>x[0]===selected)].focus();});
  selectTab("resumen");
  const live=()=>active()&&host.isConnected;
  const table=(headers,rows)=>{const t=el("table",null,"cln-adm-table"),h=t.createTHead().insertRow();for(const x of headers){const th=el("th",x);th.scope="col";h.append(th);}const body=t.createTBody();for(const row of rows){const tr=body.insertRow();for(const x of row)tr.insertCell().textContent=String(x??"—");}return t;};
  const wrap=t=>{const w=el("div",null,"cln-adm-table-wrap");w.append(t);return w;};
  const names={ventas:"Ventas vigentes",cancelada:"Canceladas",devolucion:"Devoluciones",depurada:"Depuradas"};
+ function openActiveLedger(){
+ const panel=el("section",null,"cln-adm-detail");
+ panel.append(el("h3","Ventas vigentes · tarjetas del archivo"),el("p","Cartera histórica activa registrada en Supabase, con los abonos digitales aplicados al saldo. No se suma automáticamente a las ventas digitales del período hasta conciliar duplicados y el Excel más reciente."));
+ const filters=el("form",null,"cln-adm-filters"),route=el("select"),query=el("input"),submit=button("Buscar","submit");
+ const all=el("option","Todas las rutas");all.value="";route.append(all);
+ for(const name of ["ANEXO DE MORA","MORA DOMINGO","COMERCIAL","APOPA 2","NEJAPA","LAS DELICIAS","AYUTUXTE","AGUILARES","S.SALVADOR","SAN MARTIN","SOYAPANGO","QUEZALTE","SANTO TOMAS","HUIZUCAR"]){const option=el("option",name);option.value=name;route.append(option);}
+ query.type="search";query.placeholder="Cliente, artículo o vendedor";query.maxLength=150;field("Ruta",route,filters);field("Buscar",query,filters);filters.append(submit);
+ const note=el("p"),rows=el("div"),pager=el("div",null,"cln-adm-pager"),prev=button("Anterior"),next=button("Siguiente"),pageText=el("span"),printActive=button("Imprimir resumen de cartera");
+ note.setAttribute("role","status");pager.append(prev,pageText,next);prev.disabled=next.disabled=printActive.disabled=true;panel.append(filters,note,printActive,rows,pager);salesPanel.prepend(panel);
+ let page=0,busy=false,more=false,current=null,scope={ruta:"",busqueda:""};
+ const shown=v=>v==null?"Sin dato":money(v);
+ const summary=()=>table(["Concepto","Resultado"],[["Tarjetas activas",current.cantidad],["Valor original conocido",shown(current.valor_conocido)],["Sin valor registrado",current.cantidad-current.con_valor],["Saldo pendiente conocido",shown(current.saldo_conocido)],["Sin saldo registrado",current.cantidad-current.con_saldo]]);
+ async function loadActive(reset=false){
+ if(!live()||busy)return;if(reset){page=0;scope={ruta:route.value,busqueda:query.value.trim()};}
+ busy=true;submit.disabled=route.disabled=query.disabled=prev.disabled=next.disabled=printActive.disabled=true;note.textContent="Consultando cartera…";
+ try{const {data:d,error}=await SB.rpc("cln_libro_vigentes_historicas_v64",{p_ruta:scope.ruta,p_busqueda:scope.busqueda,p_pagina:page});if(!live())return;if(error||!Array.isArray(d?.filas))throw Error(error?.message||"Consulta inválida");
+ current=d;more=!!d.hay_mas;rows.replaceChildren(wrap(summary()),wrap(table(["Ruta","Cliente","Artículo","Vendedor","Valor original","Saldo actual"],d.filas.map(x=>[x.ruta,x.cliente,x.articulo,x.vendedor,shown(x.valor),shown(x.saldo)]))));
+ note.textContent=d.cantidad+" tarjetas encontradas · archivo histórico";pageText.textContent="Página "+(page+1);printActive.disabled=false;
+ }catch(e){current=null;more=false;rows.replaceChildren();note.textContent="No se pudo consultar: "+String(e.message||e);}
+ finally{busy=false;if(live()){submit.disabled=route.disabled=query.disabled=false;prev.disabled=page===0;next.disabled=!more;}}
+ }
+ filters.onsubmit=e=>{e.preventDefault();void loadActive(true);};route.onchange=()=>void loadActive(true);prev.onclick=()=>{if(!busy&&page>0){page--;void loadActive();}};next.onclick=()=>{if(!busy&&more){page++;void loadActive();}};
+ printActive.onclick=()=>{if(live()&&current&&!busy)clnPrintCardV52("LIBRO DE VENTAS · CARTERA HISTÓRICA",[el("h3","COMERCIAL LÓPEZ"),el("p","Ruta: "+(scope.ruta||"Todas")+" · Filtro: "+(scope.busqueda||"Sin filtro")),summary(),el("p","Valores conocidos de tarjetas históricas; no sumar al reporte operativo sin conciliación.")],live);};
+ void loadActive();
+ }
  function openHistoricalLedger(){
  const title=el("h3","Histórico de cuentas cerradas y descuentos");
  const description=el("p","Archivo histórico original ya guardado en Supabase. Estos importes no son ventas de la quincena ni se suman a los cierres operativos. Un valor desconocido no equivale a cero; las tarjetas de descuentos no indican necesariamente el importe descontado.");
