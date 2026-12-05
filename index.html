@@ -1503,7 +1503,7 @@ function clnOpenCollectionsReportV38(panel,active){
  for(const [label,n] of [["Desde",from],["Hasta",to],["Ruta exacta (opcional)",route]]){const w=el("label",label);w.append(n);form.append(w);}
  const day=btn("Hoy"),week=btn("Últimos 7 días"),month=btn("Este mes");
  form.append(day,week,month,submit);status.setAttribute("role","status");
- panel.replaceChildren(el("h4","Reporte de cobros registrados"),el("p","Incluye solo los abonos operativos registrados en CL Nexus. Excluye los abonos importados, saldos de apertura y primas históricas. No sustituye el cierre de caja."),form,status,out);
+ panel.replaceChildren(el("h4","Reporte de cobros registrados"),el("p","Incluye cobros registrados en CL Nexus. Los abonos históricos recuperados sin cobrador identificado se muestran por separado, sin sumarlos a comisiones ni al efectivo del día. No sustituye el cierre de caja."),form,status,out);
  let busy=false;
  const live=()=>active()&&panel.isConnected;
  const money=v=>v==null?"—":new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v));
@@ -1525,6 +1525,11 @@ function clnOpenCollectionsReportV38(panel,active){
    status.textContent=data.cantidad+" cobros registrados · "+money(data.monto)+" cobrados · "+money(data.comision)+" en comisiones registradas.";
    out.append(el("p","Cartera: "+data.cartera+" · Contratos: "+data.contratos+" · Cobros sin dato de comisión: "+data.comisiones_sin_dato));
    table("Por día",data.dias,"fecha","Fecha");table("Por ruta",data.rutas,"ruta","Ruta");table("Por cobrador",data.cobradores,"cobrador","Cobrador");
+   const historic=data.historico_sin_cobrador;
+   if(historic&&Array.isArray(historic.rutas)){
+    out.append(el("h5","Abonos recuperados del Excel · sin cobrador"),el("p",historic.cantidad+" movimientos · "+money(historic.monto)+" · No incluidos en el efectivo operativo ni en comisiones."));
+    if(historic.rutas.length){const w=el("div",null,"cln-adm-table-wrap"),ht=el("table",null,"cln-adm-table"),hh=ht.createTHead().insertRow(),hb=ht.createTBody();for(const l of ["Ruta","Movimientos","Importe histórico"]){const th=el("th",l);th.scope="col";hh.append(th);}for(const x of historic.rutas){const tr=hb.insertRow();for(const v of [x.ruta,x.cantidad,money(x.monto)])tr.insertCell().textContent=String(v??"—");}w.append(ht);out.append(w);}
+   }
   }catch(e){if(live()){out.replaceChildren();status.textContent="No se pudo consultar: "+String(e.message||e);}}
   finally{busy=false;if(live())for(const n of [from,to,route,submit,day,week,month])n.disabled=false;}
  }
@@ -2621,10 +2626,10 @@ function clnOpenAdministrativeProjection(id,token,status){
       const tr=body.insertRow(),pick=tr.insertCell();
       for(const value of [row.hoja,row.cliente,row.articulo,row.fecha,money.format(Number(row.monto_centavos)/100),money.format(Number(row.saldo_despues_centavos)/100)])tr.insertCell().textContent=String(value??"");
       const note=tr.insertCell();let result;try{result=await check(row,false);}catch(e){note.textContent="Error: "+String(e.message||e);continue;}
-      if(!live())return;note.textContent=result.estado;if(result.estado==="Ya registrado"){already++;alreadyAmount+=Number(row.monto_centavos);note.textContent="Ya guardado · no repetir";}
+      if(!live())return;note.textContent=result.estado;if(result.estado==="Ya registrado"){already++;alreadyAmount+=Number(row.monto_centavos);note.textContent=result.origen?"Ya guardado · "+String(result.origen):"Ya guardado · no repetir";}
       if(result.estado==="Listo"){const box=document.createElement("input");box.type="checkbox";box.checked=true;box.setAttribute("aria-label","Registrar abono de "+row.cliente);pick.append(box);prepared.push({row,box,note});ready++;amount+=Number(row.monto_centavos);}
      }
-     message.textContent=already+" abonos ya guardados ("+money.format(alreadyAmount/100)+"); "+ready+" nuevos listos ("+money.format(amount/100)+"); "+(rows.length-ready-already)+" requieren revisión. Los ya guardados no se vuelven a importar.";apply.disabled=!ready;
+     message.textContent=already+" movimientos ya guardados ("+money.format(alreadyAmount/100)+"); "+ready+" nuevos listos ("+money.format(amount/100)+"); "+(rows.length-ready-already)+" requieren revisión. Los ya guardados no se vuelven a importar.";apply.disabled=!ready;
     }catch(e){message.textContent="No se pudo conciliar: "+String(e.message||e);}finally{running=false;preview.disabled=false;file.disabled=false;}
    };
    apply.onclick=async()=>{
