@@ -2374,6 +2374,49 @@ function clnOpenSupervisorReportV50(panel,active,range){
  refresh.onclick=()=>void load();prev.onclick=()=>{if(!busy&&page>0){page--;void load();}};next.onclick=()=>{if(!busy&&more){page++;void load();}};void load();
 }
 
+function clnOpenLibroV57(host,active,onChanged){
+ const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt!=null)x.textContent=String(txt);if(cls)x.className=cls;return x;};
+ const button=(label,type="button")=>{const b=el("button",label,"g2");b.type=type;return b;};
+ const fmt=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}),money=x=>fmt.format(Number(x));
+ const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/El_Salvador",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const start=today.slice(0,7)+(Number(today.slice(8))<=15?"-01":"-16");
+ const end=start.endsWith("-01")?start.slice(0,7)+"-15":new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7)),0)).toISOString().slice(0,10);
+ const form=el("form",null,"cln-adm-filters"),from=el("input"),to=el("input"),refresh=button("Consultar quincena","submit"),print=button("Imprimir reporte"),status=el("p"),report=el("div");
+ const field=(label,input,parent)=>{const w=el("label",label);w.append(input);parent.append(w);};
+ for(const [label,i,val] of [["Desde",from,start],["Hasta",to,end]]){i.type="date";i.required=true;i.value=val;field(label,i,form);}
+ form.append(refresh,print);print.disabled=true;status.setAttribute("role","status");
+ const filter=el("select");for(const [k,t] of [["","Todos los cierres"],["cancelada","Canceladas"],["devolucion","Devoluciones"],["depurada","Depuraciones"]]){const o=el("option",t);o.value=k;filter.append(o);}
+ const details=el("div"),searchForm=el("form",null,"cln-adm-filters"),query=el("input"),search=button("Buscar contrato","submit"),searchStatus=el("p"),results=el("div");query.type="search";query.minLength=2;query.maxLength=150;query.required=true;query.placeholder="Nombre o DUI";field("Cliente",query,searchForm);searchForm.append(search);searchStatus.setAttribute("role","status");
+ host.replaceChildren(el("h4","Libro de ventas · Resumen quincenal"),form,status,report,filter,details,el("h4","Cancelar cuenta pagada"),searchForm,searchStatus,results);
+ let data=null,blocks=[],loading=false,searching=false,writing=false;
+ const live=()=>active()&&host.isConnected;
+ const table=(headers,rows)=>{const t=el("table",null,"cln-adm-table"),h=t.createTHead().insertRow();for(const x of headers){const th=el("th",x);th.scope="col";h.append(th);}const body=t.createTBody();for(const row of rows){const tr=body.insertRow();for(const x of row)tr.insertCell().textContent=String(x??"—");}return t;};
+ const wrap=t=>{const w=el("div",null,"cln-adm-table-wrap");w.append(t);return w;};
+ const names={ventas:"Ventas vigentes",cancelada:"Canceladas",devolucion:"Devoluciones",depurada:"Depuradas"};
+ function drawDetails(){details.replaceChildren();if(!data)return;const rows=data.cierres.filter(x=>!filter.value||x.tipo===filter.value);details.append(wrap(table(["Tipo","Fecha","Fecha venta","Cliente","DUI","Artículo","Ruta","Vendedor","Valor","Prima","Abonos","Saldo","Último abono","Motivo","Dirección"],rows.map(x=>[names[x.tipo],x.fecha,x.fecha_venta,x.cliente,x.dui,x.articulo,x.ruta,x.vendedor,money(x.valor),money(x.prima),money(x.abonos),money(x.saldo),x.ultimo_abono==null?"—":money(x.ultimo_abono),x.motivo,x.direccion]))));if(!rows.length)details.append(el("p","Sin cierres registrados en este período."));}
+ async function load(){if(!live()||loading)return;loading=true;refresh.disabled=print.disabled=true;status.textContent="Calculando…";try{const {data:d,error}=await SB.rpc("cln_libro_totales_v57",{p_desde:from.value,p_hasta:to.value});if(!live())return;if(error||!d?.totales)throw Error(error?.message||"Reporte no disponible");data=d;
+  const meta=el("p",d.desde+" al "+d.hasta),summary=table(["Concepto","Cantidad","Monto original"],Object.entries(names).map(([k,n])=>[n,d.totales[k].cantidad,money(d.totales[k].monto)]));
+  const sales=table(["Ventas vigentes","Cantidad","Monto"],[["Crédito",d.credito.cantidad,money(d.credito.monto)],["Contado",d.contado.cantidad,money(d.contado.monto)]]);
+  const dep=d.totales.depurada,detail=table(["Depuraciones","Monto"],[["Precio de venta",money(dep.monto)],["Prima",money(dep.prima)],["Abonos posteriores",money(dep.abonos)],["Quedó debiendo",money(dep.saldo)]]);
+  const note=el("p","Solo operaciones registradas en CL Nexus. Cierres históricos pendientes de importar; devoluciones y depuraciones aún sin registro integrado.");
+  blocks=[el("h3","COMERCIAL LÓPEZ · REPORTE DE VENTAS"),meta,summary,sales,detail,note];report.replaceChildren(...blocks.map(x=>x.tagName==="TABLE"?wrap(x):x));drawDetails();status.textContent="Actualizado";print.disabled=false;
+ }catch(e){if(live()){data=null;blocks=[];report.replaceChildren();details.replaceChildren();status.textContent=String(e.message||e);}}finally{loading=false;if(live())refresh.disabled=false;}}
+ form.onsubmit=e=>{e.preventDefault();void load();};filter.onchange=drawDetails;
+ print.onclick=()=>{if(live()&&data&&!loading)clnPrintCardV52("LIBRO DE VENTAS · REPORTE QUINCENAL",blocks,live);};
+ searchForm.onsubmit=async e=>{e.preventDefault();if(searching||writing||!live())return;searching=true;search.disabled=true;results.replaceChildren();searchStatus.textContent="Buscando…";
+ try{const {data:rows,error}=await SB.rpc("cln_buscar_cierre_v57",{p_busqueda:query.value.trim()});if(!live())return;if(error||!Array.isArray(rows))throw Error(error?.message||"Consulta inválida");searchStatus.textContent=rows.length+" contratos encontrados";
+ for(const row of rows){const card=el("section",null,"cln-adm-detail");card.append(el("strong",row.cliente+" · "+row.articulo),el("p",row.fecha+" · "+row.ruta+" · Valor "+money(row.total)+" · Saldo "+money(row.saldo)));
+ if(row.cierre)card.append(el("p","Cuenta "+row.cierre));else if(Number(row.saldo)!==0)card.append(el("p","Todavía no se puede cancelar: saldo distinto de cero."));else{
+ const date=el("input");date.type="date";date.value=today;date.min=row.fecha;date.max=today;const motivo=el("input");motivo.maxLength=1000;const cancel=button("Marcar cuenta como cancelada");field("Fecha de cancelación",date,card);field("Observaciones",motivo,card);card.append(cancel);
+ let pending=null;cancel.onclick=async()=>{if(writing||!live()||!date.checkValidity()||!date.value)return;if(!pending){if(!confirm("¿Confirmar cuenta completamente pagada?"))return;pending={p_id:row.contrato_id,p_fecha:date.value,p_motivo:motivo.value.trim(),p_op:crypto.randomUUID()};}writing=true;cancel.disabled=date.disabled=motivo.disabled=search.disabled=true;
+ try{const {data:d,error}=await SB.rpc("cln_cancelar_cuenta_v57",pending);if(!live())return;if(error||d?.guardado!==true)throw Error(error?.message||"Cierre no confirmado");pending=null;card.replaceChildren(el("strong",row.cliente+" · Cancelada"));searchStatus.textContent="Cuenta cancelada correctamente.";await load();if(live())onChanged();}
+ catch(e){if(live()){searchStatus.textContent="No confirmado: "+String(e.message||e)+". Reintenta el mismo registro o vuelve a buscar.";cancel.textContent="Reintentar cancelación";cancel.disabled=false;}}
+ finally{writing=false;if(live())search.disabled=false;}};
+ }results.append(card);}
+ }catch(e){if(live())searchStatus.textContent=String(e.message||e);}finally{searching=false;if(live())search.disabled=false;}};
+ void load();
+}
+
 function clnOpenAdministrativeProjection(id,token,status){
  const kind={clnHubLedger:"libro",clnHubRoutes:"rutas",clnHubPayroll:"planillas"}[id];
  const fields={
@@ -2411,6 +2454,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  payrollSearch.oninput=filterPayroll;
  const active=()=>token===nexusViewEpoch&&!moduleHub.hidden&&!!SB_UID&&!!SB_WID;
  const money=new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"});
+ if(kind==="libro"){const section=document.createElement("section");section.className="cln-adm-detail";clnHubDetail.insertBefore(section,form);clnOpenLibroV57(section,active,()=>form.requestSubmit());}
  let showHistoricalSearch=()=>{},openRouteArchive=()=>{}, refreshRouteTotals=async()=>{}, selectedRoute="";
  if(kind==="rutas"){
  const totals=document.createElement("section");totals.className="cln-adm-detail";clnHubDetail.insertBefore(totals,form);
