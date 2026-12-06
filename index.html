@@ -1722,8 +1722,8 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
  }
  function draw(){
   const d=detail;body.replaceChildren();
-  heading.textContent="Saldo y abonos · "+row.cliente;
-  body.append(el("p","Ruta: "+row.ruta+" · Valor original: "+fmt(d.valor_original)+" · Saldo histórico: "+fmt(d.saldo_historico)));
+  heading.textContent="Movimientos de la cuenta";
+  body.append(el("p","Valor original: "+fmt(d.valor_original)));
   const balance=el("h4","Saldo pendiente: "+fmt(d.saldo_operativo??d.saldo_historico),"cln-balance-v74");body.append(balance);const quick=el("div",null,"cln-card-quick-v74");body.append(quick);
 
   if(editRow){
@@ -2027,7 +2027,7 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
   const payments=document.createElement("section");payments.className="cln-adm-detail cln-card-actions-v74";p.after(payments);
   clnOpenArchivePaymentsV44(payments,row,()=>active()&&seq===cardSeq&&!card.hidden,()=>{payments.remove();leaveCard=()=>true;},hasRank&&row.numero_ruta>=routeSize?null:()=>navigate(1));
   leaveCard=()=>payments.clnCanLeaveV53?.()!==false;
- }
+ }else{const hint=document.createElement("p");hint.className="cln-discount-reason-v74";hint.textContent="Tarjeta de consulta: no admite abonos ni descuentos.";p.after(hint);}
  const note=document.createElement("p");note.textContent="Historial del Excel, no saldo vigente. "+(row.estado==="cancelada"?"CANCELADA. No cobrar.":"");
  const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();for(const label of ["FECHA","ABONO","RESTA","COBRADOR"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
  const date=value=>{const t=String(value??"").trim();if(/^\d{5}(?:\.0+)?$/.test(t)){const n=Number(t);if(n>=30000&&n<=80000)return new Date(Date.UTC(1899,11,30)+n*86400000).toISOString().slice(0,10);}return t;};
@@ -2897,7 +2897,7 @@ async function openIndependentModule(id){
  const subtitle=document.createElement("p");subtitle.className="cln-view-intro";subtitle.textContent=config.description;subtitle.hidden=true;
  const status=document.createElement("p");status.className="cln-status";status.setAttribute("role","status");status.textContent="Consultando datos autorizados…";
  clnHubDetail.append(title,subtitle,status);
- document.getElementById("clnHubStatus").textContent=config.title;
+ document.getElementById("clnHubStatus").textContent="";window.scrollTo({top:0,behavior:"auto"});
  try{
   if(["clnHubLedger","clnHubRoutes","clnHubPayroll"].includes(id)){void clnRecordModuleUse(clnModuleByButton[id]);clnOpenAdministrativeProjection(id,token,status);return;}
   if(!window.CLNexusReader)throw Error("Módulo de consultas no disponible");
@@ -4901,7 +4901,7 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
 #clnModuleHub .cln-header .cln-logo{width:38px;height:38px;font-size:17px;border-radius:10px}
 #clnModuleHub .cln-footer{padding:12px 20px}
 #clnModuleHub .cln-footer>span{display:none}
-#clnModuleHub #clnHubStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;padding:0}
+#clnModuleHub #clnHubStatus:empty{display:none}#clnModuleHub #clnHubStatus:not(:empty){font-size:14px;margin:0 0 8px;color:var(--tx)}
 #clnHubDetail .cln-view-title{font-size:25px;letter-spacing:-.025em;margin:0 0 10px}
 #clnHubDetail .cln-view-intro[hidden]{display:none!important}
 #clnHubDetail p:empty,#clnHubDetail .cln-status:empty{display:none}
