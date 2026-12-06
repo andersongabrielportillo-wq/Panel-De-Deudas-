@@ -1724,7 +1724,7 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
   const d=detail;body.replaceChildren();
   heading.textContent="Saldo y abonos · "+row.cliente;
   body.append(el("p","Ruta: "+row.ruta+" · Valor original: "+fmt(d.valor_original)+" · Saldo histórico: "+fmt(d.saldo_historico)));
-  body.append(el("h4","Saldo pendiente: "+fmt(d.saldo_operativo??d.saldo_historico)));
+  const balance=el("h4","Saldo pendiente: "+fmt(d.saldo_operativo??d.saldo_historico),"cln-balance-v74");body.append(balance);const quick=el("div",null,"cln-card-quick-v74");body.append(quick);
 
   if(editRow){
    const p=editRow,form=el("form",null,"cln-adm-filters");
@@ -1778,12 +1778,12 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
    }else body.append(el("p","No hay una fecha de cobro posterior al corte disponible todavía."));
   }else body.append(el("p","Cuenta liquidada. No admite nuevos abonos."));
   if(!editRow&&d.puede_descontar===true&&d.estado==="activa"&&Number(d.saldo_operativo)>0&&d.fecha_corte<d.hoy){
-   const section=el("details"),label=el("summary","Registrar descuento autorizado"),form=el("form",null,"cln-adm-filters");
+   const section=el("details",null,"cln-discount-v74"),label=el("summary","Registrar descuento autorizado"),form=el("form",null,"cln-adm-filters");
    const date=field(form,"Fecha","input","date"),amount=field(form,"Descuento ($)","input","number"),reason=field(form,"Motivo","textarea"),preview=el("p"),save=button("Aplicar descuento","submit");
    date.required=true;date.value=d.hoy;date.max=d.hoy;date.min=new Date(Date.parse(d.fecha_corte+"T12:00:00Z")+86400000).toISOString().slice(0,10);if(d.fecha_ultimo_descuento>date.min)date.min=d.fecha_ultimo_descuento;
    amount.required=true;amount.min="0.01";amount.step="0.01";amount.max=String(d.saldo_operativo);reason.required=true;reason.minLength=3;reason.maxLength=500;
    const update=()=>{preview.textContent="Nuevo saldo: "+fmt((Math.round(Number(d.saldo_operativo)*100)-Math.round((Number(amount.value)||0)*100))/100);};amount.oninput=update;update();
-   form.append(preview,save);section.append(label,el("p","Solo administrador. No es dinero cobrado y no genera comisión."),form);body.append(section);
+   form.append(preview,save);section.append(label,el("p","Reduce el saldo, no genera comisión."),form);quick.append(section);
    form.onsubmit=async e=>{e.preventDefault();if(!live()||busy||pending||!form.checkValidity()||!validMoney(amount.value)||Number(amount.value)<=0||Number(amount.value)>Number(d.saldo_operativo))return;
     if(!confirm("¿Aplicar descuento de "+fmt(amount.value)+"?"))return;
     const op={...key,p_op:crypto.randomUUID(),p_fecha:date.value,p_monto:amount.value,p_esperado:d.saldo_operativo,p_motivo:reason.value.trim()};
@@ -1792,6 +1792,7 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
     if(!live())return;dirty=false;await load(historyPage);if(failure&&live())status.textContent="No confirmado: "+failure+". Verifica el saldo y el historial antes de reintentar.";
    };
   }
+  if(!editRow&&!quick.childElementCount){const reason=d.puede_descontar===false?"Solo el administrador puede aplicar descuentos.":d.puede_descontar!==true?"Actualiza la aplicación y vuelve a consultar.":d.estado==="pendiente_confirmacion"?"Verifica el saldo histórico antes de descontar.":Number(d.saldo_operativo)<=0?"Cuenta sin saldo pendiente.":d.fecha_corte>=d.hoy?"Fecha de corte pendiente de superar.":"Consulta el estado de la tarjeta.";const disabled=button("Registrar descuento");disabled.disabled=true;disabled.title=reason;quick.append(disabled,el("span",reason,"cln-discount-reason-v74"));}
   if((d.detalle_descuentos||[]).length){body.append(el("h5","Descuentos autorizados (no son cobros)"));for(const x of d.detalle_descuentos)body.append(el("p",x.fecha+" · "+fmt(x.monto)+" · "+x.motivo+" · saldo "+fmt(x.saldo_resultante)));}
   body.append(el("h5","Abonos registrados en la app"));
   if(d.filas.length){const table=el("table",null,"cln-adm-table"),wrap=el("div",null,"cln-adm-table-wrap"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["FECHA","ABONO","RESTA","COBRADOR","Editar"]){const th=el("th",label);th.scope="col";head.append(th);}
@@ -1929,7 +1930,7 @@ function clnOpenRouteReportV56(panel,active){
 
 function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  const heading=document.createElement("h4");heading.textContent="Tarjetas históricas de rutas";
- const note=document.createElement("p");note.textContent="Registra abonos directamente en las tarjetas de rutas activas. Las canceladas y las antiguas son de consulta.";
+ const note=document.createElement("p");note.textContent="Las cuentas archivadas son de consulta.";
  const form=document.createElement("form");form.className="cln-adm-filters";
  const route=document.createElement("select"), state=document.createElement("select"), query=document.createElement("input");
  const labels={cancelada:"Cancelada · archivo",archivo:"Archivo histórico",historica_activa:"Tarjeta histórica de ruta activa",archivo_anterior:"Copia anterior · revisar identidad","":"Todos los estados",candidata_consistente:"Coincidencia consistente · pendiente de confirmar",articulo_o_precio_revisar:"Artículo o precio por revisar",solo_nombre:"Solo coincide el nombre",sin_coincidencia:"Sin coincidencia",fecha_o_saldo_revisar:"Fecha o saldo por revisar",multiples_coincidencias:"Coincidencias múltiples",venta_repetida:"Venta repetida"};
@@ -2010,7 +2011,7 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  const h=document.createElement("h4");h.textContent="Tarjeta histórica · "+row.cliente;const p=document.createElement("p");p.textContent="Cargando detalle original…";card.append(back,nav,navStatus,h,p);moveControls(row,card,async dest=>{cardSeq++;card.hidden=true;card.replaceChildren();list.hidden=false;form.hidden=false;pager.hidden=false;filters={ruta:dest,busqueda:"",estado:""};query.value="";page=0;await load();});card.scrollIntoView({block:"start",behavior:"smooth"});
  try{const {data,error}=await SB.rpc(row.origen==="excel_v43"?"cln_tarjeta_archivo_v43":"cln_consultar_tarjeta_excel",{p_ruta:row.ruta_original||row.ruta,p_fila:row.fila,p_columna:row.columna});
  if(!active()||seq!==cardSeq)return;if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta inválida");
- p.textContent="RUTA: "+clnRouteInfoV42(row.ruta).label+" ("+(clnRouteInfoV42(row.ruta).active?"Activa":"Archivo histórico")+") · ARTÍCULO: "+data.articulo+" · VENDEDOR: "+(data.vendedor||"")+" · VALOR: "+(data.valor||"");
+ p.textContent=clnRouteInfoV42(row.ruta).label+" · "+data.articulo+" · "+(data.vendedor||"");
  const original=document.createElement("table");original.className="cln-adm-table cln-card-v52";const originalBody=original.createTBody();
  const addOriginal=(label,value)=>{const tr=originalBody.insertRow(),cell=tr.insertCell();const tag=document.createElement("small");tag.textContent=label;const val=document.createElement("strong");val.textContent=String(value??"Sin dato");cell.append(tag,val);};
  if(row.origen==="excel_v43"){
@@ -2021,17 +2022,16 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  if(estimate){addOriginal("Vencimiento estimado (no confirmado)",estimate.vence);addOriginal("Base de cálculo","Fecha de prima: "+estimate.fecha+" · Prima: $"+estimate.prima.toFixed(2)+" · No necesariamente coincide con fecha de venta");}
  }else{addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);}
  if(Array.isArray(data.encabezados)){for(const value of data.encabezados){if(typeof value==="string"&&value.trim())addOriginal("Encabezado original del Excel",value);}}
- p.after(original);
- 
+ const originalDetails=document.createElement("details");originalDetails.className="cln-card-history-v74";const originalLabel=document.createElement("summary");originalLabel.textContent="Datos del cliente";originalDetails.append(originalLabel,original);p.after(originalDetails);
  if(row.origen==="excel_v43"&&row.estado==="historica_activa"&&clnRouteInfoV42(row.ruta).active){
-  const payments=document.createElement("section");payments.className="cln-adm-detail";card.append(payments);
+  const payments=document.createElement("section");payments.className="cln-adm-detail cln-card-actions-v74";p.after(payments);
   clnOpenArchivePaymentsV44(payments,row,()=>active()&&seq===cardSeq&&!card.hidden,()=>{payments.remove();leaveCard=()=>true;},hasRank&&row.numero_ruta>=routeSize?null:()=>navigate(1));
   leaveCard=()=>payments.clnCanLeaveV53?.()!==false;
  }
- const note=document.createElement("p");note.textContent=(row.origen==="excel_v43"?"Tarjeta del archivo recibido. Se muestran las filas identificadas, con sus valores originales.":"Copia anterior: hasta 26 filas identificadas.")+" Los abonos y restas son anotaciones históricas, no saldos vigentes. "+(row.estado==="cancelada"?"CANCELADA. No cobrar.":"");
+ const note=document.createElement("p");note.textContent="Historial del Excel, no saldo vigente. "+(row.estado==="cancelada"?"CANCELADA. No cobrar.":"");
  const table=document.createElement("table");table.className="cln-adm-table";const head=table.createTHead().insertRow();for(const label of ["FECHA","ABONO","RESTA","COBRADOR"]){const th=document.createElement("th");th.textContent=label;head.append(th);}
  const date=value=>{const t=String(value??"").trim();if(/^\d{5}(?:\.0+)?$/.test(t)){const n=Number(t);if(n>=30000&&n<=80000)return new Date(Date.UTC(1899,11,30)+n*86400000).toISOString().slice(0,10);}return t;};
- const body=table.createTBody();for(const item of data.filas){const tr=body.insertRow();for(const v of [date(item.fecha),item.abono,item.resta,item.cobrador])tr.insertCell().textContent=String(v??"");}const paymentsBlock=card.querySelector(".cln-adm-detail");if(paymentsBlock)card.insertBefore(note,paymentsBlock),card.insertBefore(table,paymentsBlock);else card.append(note,table);const print=document.createElement("button");print.type="button";print.className="g2";print.textContent="Imprimir tarjeta histórica";print.onclick=()=>clnPrintCardV52("TARJETA HISTÓRICA DE CLIENTE",[p,original,note,table],()=>active()&&seq===cardSeq&&!card.hidden);card.append(print);if(!data.filas.length){const msg=document.createElement("p");msg.textContent="No se encontraron abonos identificables en esta tarjeta.";card.append(msg);}
+ const body=table.createTBody();for(const item of data.filas){const tr=body.insertRow();for(const v of [date(item.fecha),item.abono,item.resta,item.cobrador])tr.insertCell().textContent=String(v??"");}const historicDetails=document.createElement("details"),historicLabel=document.createElement("summary"),historicWrap=document.createElement("div");historicDetails.className="cln-card-history-v74";historicLabel.textContent="Historial original ("+data.filas.length+" filas)";historicWrap.className="cln-adm-table-wrap";historicWrap.append(table);historicDetails.append(historicLabel,note,historicWrap);if(row.estado!=="historica_activa")historicDetails.open=true;card.append(historicDetails);const print=document.createElement("button");print.type="button";print.className="g2";print.textContent="Imprimir tarjeta histórica";print.onclick=()=>clnPrintCardV52("TARJETA HISTÓRICA DE CLIENTE",[p,original,note,table],()=>active()&&seq===cardSeq&&!card.hidden);card.append(print);if(!data.filas.length){const msg=document.createElement("p");msg.textContent="No se encontraron abonos identificables en esta tarjeta.";card.append(msg);}
  }catch(e){if(active()&&seq===cardSeq)p.textContent="No se pudo consultar la tarjeta: "+String(e.message||e);}
  }
  async function load(){
@@ -4890,4 +4890,76 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
 #clnModuleHub .cln-payroll-paper .cln-adm-pay-field{margin:4px 0;padding:4px 0}
 #clnModuleHub .cln-payroll-paper .cln-adm-table td,#clnModuleHub .cln-payroll-paper .cln-adm-table th{padding:5px}
 #clnModuleHub .cln-payroll-paper .cln-adm-detail{margin-top:8px}
-</style></body></html>
+</style><style id="cln-v74-ui">
+@media screen{
+#clnModuleHub{padding:12px;min-width:0;font-size:15px;line-height:1.5;--cln-dock-top:12px}
+#clnModuleHub .cln-workspace-content{width:100%;max-width:1800px;overflow:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--card);min-width:0}
+#clnModuleHub .cln-content,#clnHubDetail{min-width:0;max-width:100%;overflow:visible!important;overflow-wrap:normal}
+#clnModuleHub .cln-header{padding:12px 20px;gap:10px;background:var(--card)}
+#clnModuleHub .cln-header .cln-kicker,#clnModuleHub .cln-header .cln-subtitle,#clnModuleHub .cln-sidebar-title{display:none}
+#clnModuleHub .cln-header h2{font-size:24px}
+#clnModuleHub .cln-header .cln-logo{width:38px;height:38px;font-size:17px;border-radius:10px}
+#clnModuleHub .cln-footer{padding:12px 20px}
+#clnModuleHub .cln-footer>span{display:none}
+#clnModuleHub #clnHubStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;padding:0}
+#clnHubDetail .cln-view-title{font-size:25px;letter-spacing:-.025em;margin:0 0 10px}
+#clnHubDetail .cln-view-intro[hidden]{display:none!important}
+#clnHubDetail p:empty,#clnHubDetail .cln-status:empty{display:none}
+#clnModuleHub button:not(.ib),#clnModuleHub input,#clnModuleHub select,#clnModuleHub textarea,#clnModuleHub summary{font-size:15px;line-height:1.35}
+#clnModuleHub label,#clnModuleHub small,#clnModuleHub .cln-adm-filters label,#clnModuleHub .cln-status{font-size:14px;line-height:1.45}
+#clnModuleHub .cln-adm-table{font-size:15px}
+#clnModuleHub .cln-adm-table th,#clnModuleHub .cln-adm-table td{font-size:14px;padding:10px 12px;line-height:1.4}
+#clnModuleHub .cln-adm-table th{color:var(--tx);font-weight:650;background:var(--solid,var(--card));z-index:1}
+#clnModuleHub .cln-adm-table-wrap{min-width:0;max-width:100%;overflow:auto;overscroll-behavior-x:contain;scrollbar-width:auto;scrollbar-color:var(--mut) var(--in);border-radius:8px}
+#clnModuleHub .cln-adm-table-wrap.cln-scroll-long-v74{max-height:64dvh}
+#clnModuleHub .cln-adm-detail{scroll-margin-top:84px}
+#clnModuleHub .cln-card-history-v74{margin:12px 0;border:1px solid var(--bd);border-radius:12px;padding:12px;background:var(--card)}
+#clnModuleHub .cln-card-history-v74 summary{cursor:pointer;font-weight:650}
+#clnModuleHub .cln-card-history-v74[open] summary{margin-bottom:12px}
+#clnModuleHub .cln-card-actions-v74{margin:12px 0;border:0;padding:0}
+#clnModuleHub .cln-card-quick-v74{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 18px}
+#clnModuleHub .cln-discount-v74{width:100%;padding:12px 14px;border:1px solid var(--bd);border-radius:12px;background:var(--card)}
+#clnModuleHub .cln-discount-v74 summary{font-weight:700;color:var(--ac);cursor:pointer;min-height:24px}
+#clnModuleHub .cln-discount-reason-v74{font-size:14px;color:var(--mut)}
+#clnModuleHub .cln-balance-v74{font-size:23px;margin:10px 0}
+#clnTableDockV74{position:fixed;z-index:70;bottom:calc(8px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--bd);border-radius:12px;background:var(--solid,var(--card));box-shadow:0 4px 22px #0004;box-sizing:border-box}
+#clnTableDockV74[hidden]{display:none!important}
+#clnTableDockV74 button{flex:none;min-height:36px;min-width:42px;border:1px solid var(--bd);border-radius:8px;background:var(--in);color:var(--tx);font-size:18px;cursor:pointer}
+#clnTableDockV74 input{flex:1;min-width:0;width:100%;margin:0;accent-color:var(--ac);cursor:ew-resize}
+#clnModuleHub.cln-dock-active-v74{padding-bottom:76px}
+}
+@media screen and (min-width:900px){
+#clnModuleHub .cln-workspace-content{grid-template-columns:190px minmax(0,1fr)}
+#clnModuleHub #clnSidebar{position:sticky!important;top:12px;align-self:start;max-height:calc(100dvh - 24px);overflow-y:auto;padding:10px;background:var(--card);border-radius:12px}
+#clnModuleHub .cln-content{padding:18px;min-height:80vh}
+#clnModuleHub #clnSidebar .cln-tab{font-size:14px!important;padding:11px 12px!important}
+}
+@media screen and (max-width:899px){
+#clnModuleHub{padding:0}
+#clnModuleHub .cln-workspace-content{border-radius:0;border:0}
+#clnModuleHub .cln-header{position:sticky!important;top:0;z-index:60;border-radius:0;padding:10px 12px;box-shadow:0 3px 12px #0002}
+#clnModuleHub .cln-header h2{font-size:20px}
+#clnModuleHub .cln-content{padding:14px 10px}
+#clnModuleHub #clnMenuOpen{min-height:42px}
+#clnModuleHub #clnMenuDrawer #clnModuleChoices .cln-tab{font-size:15px!important;text-align:left;padding:12px!important}
+}
+@media print{#clnTableDockV74{display:none!important}}
+</style>
+<script id="cln-v74-scroll">
+(()=>{const hub=document.getElementById("clnModuleHub"),detail=document.getElementById("clnHubDetail");
+ if(!hub||!detail)return;
+ const dock=document.createElement("div");dock.id="clnTableDockV74";dock.hidden=true;dock.setAttribute("role","group");dock.setAttribute("aria-label","Desplazamiento horizontal de tabla");
+ const left=document.createElement("button"),right=document.createElement("button"),range=document.createElement("input");for(const b of [left,right])b.type="button";left.textContent="‹";right.textContent="›";left.setAttribute("aria-label","Desplazar a la izquierda");right.setAttribute("aria-label","Desplazar a la derecha");range.type="range";range.min="0";range.max="0";range.value="0";range.setAttribute("aria-label","Mover tabla horizontalmente");dock.append(left,range,right);document.body.append(dock);
+ let target=null,preferred=null,frame=0;const boxes=()=>Array.from(detail.querySelectorAll(".cln-adm-table-wrap,.sc")).filter(x=>x.querySelector("table"));
+ const schedule=()=>{if(!frame)frame=requestAnimationFrame(update);};
+ function update(){frame=0;if(hub.hidden||hub.inert){dock.hidden=true;hub.classList.remove("cln-dock-active-v74");target=null;return;}
+  let candidates=[];for(const w of boxes()){const table=w.querySelector("table");const tall=!!table&&table.rows.length>18;w.classList.toggle("cln-scroll-long-v74",tall);const b=w.getBoundingClientRect();if(w.scrollWidth-w.clientWidth>3&&b.width>40&&b.bottom>85&&b.top<innerHeight-55&&w.clientHeight>0)candidates.push({w,b,area:Math.min(b.bottom,innerHeight-55)-Math.max(b.top,85)});}
+  const hit=candidates.find(x=>x.w===preferred)||candidates.sort((a,b)=>b.area-a.area)[0];target=hit?.w||null;
+  if(!target){dock.hidden=true;hub.classList.remove("cln-dock-active-v74");return;}
+  const l=Math.max(8,hit.b.left),r=Math.min(innerWidth-8,hit.b.right);dock.style.left=l+"px";dock.style.width=Math.max(80,r-l)+"px";range.max=String(Math.max(0,target.scrollWidth-target.clientWidth));range.value=String(target.scrollLeft);left.disabled=target.scrollLeft<2;right.disabled=target.scrollLeft>=Number(range.max)-2;dock.hidden=false;hub.classList.add("cln-dock-active-v74");}
+ const step=d=>{if(target){target.scrollLeft+=d*Math.max(100,target.clientWidth*.7);schedule();}};left.onclick=()=>step(-1);right.onclick=()=>step(1);range.oninput=()=>{if(target)target.scrollLeft=Number(range.value);schedule();};
+ const prefer=e=>{const w=e.target.closest?.(".cln-adm-table-wrap,.sc");if(w&&detail.contains(w)){preferred=w;schedule();}};detail.addEventListener("pointerdown",prefer);detail.addEventListener("focusin",prefer);
+ document.addEventListener("scroll",schedule,true);window.addEventListener("resize",schedule);new MutationObserver(schedule).observe(detail,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","open","style"]});new MutationObserver(schedule).observe(hub,{attributes:true,attributeFilter:["hidden","inert"]});if(typeof ResizeObserver==="function")new ResizeObserver(schedule).observe(detail);schedule();
+})();
+</script>
+</body></html>
