@@ -1824,6 +1824,34 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
     finally{busy=false;if(live())check.disabled=false;}
    };
   }
+  if(!editRow&&d.puede_descontar===true){
+   const section=el("details",null,"cln-discount-v74"),label=el("summary","Registrar devolución total"),check=button("Verificar mercadería"),notice=el("p"),host=el("div");
+   notice.setAttribute("role","status");section.append(label,check,notice,host);quick.append(section);
+   check.onclick=async()=>{
+    if(!live()||busy||pending)return;if(dirty&&!confirm("¿Descartar datos sin guardar y verificar devolución?"))return;
+    dirty=true;busy=true;revision++;check.disabled=true;host.replaceChildren();notice.textContent="Verificando…";
+    try{
+     const {data:z,error}=await SB.rpc("cln_consultar_devolucion_h_v79",key);
+     if(!live())return;if(error||!z)throw Error(error?.message||"Consulta no disponible");
+     if(!z.valido||!z.mercaderia?.valido){notice.textContent=z.motivo||z.mercaderia?.motivo||"Requiere revisión";return;}
+     const m=z.mercaderia;notice.textContent=m.cantidad+" × "+m.nombre+" · Saldo: "+fmt(z.saldo);
+     const f=el("form",null,"cln-adm-filters"),date=field(f,"Fecha de recolección","input","date"),reason=field(f,"Motivo","textarea"),condition=field(f,"Estado de la mercadería","textarea");
+     date.value=d.hoy;date.min=z.fecha_minima;date.max=d.hoy;date.required=true;reason.required=true;reason.minLength=3;reason.maxLength=1000;condition.required=true;condition.minLength=2;condition.maxLength=500;
+     const confirmed=field(f,"Confirmo que recibimos todas las unidades y no se han registrado antes","input","checkbox");confirmed.required=true;
+     const save=button("Registrar devolución total","submit");f.append(el("p","Pasará a revisión en Garantías. Las comisiones históricas quedan pendientes de verificación."),save);host.append(f);let op=null;
+     f.onsubmit=async e=>{
+      e.preventDefault();if(!live()||busy||pending)return;
+      if(!op){if(!f.checkValidity())return;if(!confirm("¿Registrar devolución total de "+m.cantidad+" × "+m.nombre+" y cerrar la cuenta?"))return;op={...key,p_fecha:date.value,p_motivo:reason.value.trim(),p_estado:condition.value.trim(),p_esperado:z.saldo,p_item:m.item_id,p_cantidad:m.cantidad,p_op:crypto.randomUUID()};}
+      busy=true;revision++;body.inert=true;back.disabled=refresh.disabled=true;notice.textContent="Registrando devolución…";
+      try{const {data:x,error}=await SB.rpc("cln_registrar_devolucion_h_v79",op);if(!live())return;if(error||x?.guardado!==true)throw Error(error?.message||"No confirmado");
+       dirty=false;body.replaceChildren(el("strong","Cuenta devuelta"),el("p","Solicitud pendiente en Garantías. Comisión histórica por verificar."));status.textContent="Devolución guardada";alive=false;if(timer!==null)clearInterval(timer);back.disabled=false;back.onclick=onBack;refresh.disabled=true;panel.clnCanLeaveV53=()=>true;
+      }catch(e){if(live()){notice.textContent="No confirmado: "+String(e.message||e)+". Reintenta la misma operación o vuelve a consultar.";save.textContent="Reintentar devolución";for(const x of [date,reason,condition,confirmed])x.disabled=true;check.disabled=true;}}
+      finally{busy=false;body.inert=false;if(live()){back.disabled=false;refresh.disabled=false;}}
+     };
+    }catch(e){if(live())notice.textContent=String(e.message||e);}
+    finally{busy=false;if(live())check.disabled=false;}
+   };
+  }
   if((d.detalle_descuentos||[]).length){body.append(el("h5","Descuentos autorizados (no son cobros)"));for(const x of d.detalle_descuentos)body.append(el("p",x.fecha+" · "+fmt(x.monto)+" · "+x.motivo+" · saldo "+fmt(x.saldo_resultante)));}
   body.append(el("h5","Abonos registrados en la app"));
   if(d.filas.length){const table=el("table",null,"cln-adm-table"),wrap=el("div",null,"cln-adm-table-wrap"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["FECHA","ABONO","RESTA","COBRADOR","Editar"]){const th=el("th",label);th.scope="col";head.append(th);}
