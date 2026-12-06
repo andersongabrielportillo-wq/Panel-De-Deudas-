@@ -1777,9 +1777,25 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
     };
    }else body.append(el("p","No hay una fecha de cobro posterior al corte disponible todavía."));
   }else body.append(el("p","Cuenta liquidada. No admite nuevos abonos."));
+  if(!editRow&&d.puede_descontar===true&&d.estado==="activa"&&Number(d.saldo_operativo)>0&&d.fecha_corte<d.hoy){
+   const section=el("details"),label=el("summary","Registrar descuento autorizado"),form=el("form",null,"cln-adm-filters");
+   const date=field(form,"Fecha","input","date"),amount=field(form,"Descuento ($)","input","number"),reason=field(form,"Motivo","textarea"),preview=el("p"),save=button("Aplicar descuento","submit");
+   date.required=true;date.value=d.hoy;date.max=d.hoy;date.min=new Date(Date.parse(d.fecha_corte+"T12:00:00Z")+86400000).toISOString().slice(0,10);if(d.fecha_ultimo_descuento>date.min)date.min=d.fecha_ultimo_descuento;
+   amount.required=true;amount.min="0.01";amount.step="0.01";amount.max=String(d.saldo_operativo);reason.required=true;reason.minLength=3;reason.maxLength=500;
+   const update=()=>{preview.textContent="Nuevo saldo: "+fmt((Math.round(Number(d.saldo_operativo)*100)-Math.round((Number(amount.value)||0)*100))/100);};amount.oninput=update;update();
+   form.append(preview,save);section.append(label,el("p","Solo administrador. No es dinero cobrado y no genera comisión."),form);body.append(section);
+   form.onsubmit=async e=>{e.preventDefault();if(!live()||busy||pending||!form.checkValidity()||!validMoney(amount.value)||Number(amount.value)<=0||Number(amount.value)>Number(d.saldo_operativo))return;
+    if(!confirm("¿Aplicar descuento de "+fmt(amount.value)+"?"))return;
+    const op={...key,p_op:crypto.randomUUID(),p_fecha:date.value,p_monto:amount.value,p_esperado:d.saldo_operativo,p_motivo:reason.value.trim()};
+    busy=true;revision++;body.inert=true;back.disabled=refresh.disabled=true;status.textContent="Registrando descuento…";
+    let failure="";try{const {data,error}=await SB.rpc("cln_registrar_descuento_h_v73",op);if(error||data?.guardado!==true)throw Error(error?.message||"Registro no confirmado");}catch(err){failure=String(err.message||err);}finally{busy=false;if(live()){body.inert=false;back.disabled=refresh.disabled=false;}}
+    if(!live())return;dirty=false;await load(historyPage);if(failure&&live())status.textContent="No confirmado: "+failure+". Verifica el saldo y el historial antes de reintentar.";
+   };
+  }
+  if((d.detalle_descuentos||[]).length){body.append(el("h5","Descuentos autorizados (no son cobros)"));for(const x of d.detalle_descuentos)body.append(el("p",x.fecha+" · "+fmt(x.monto)+" · "+x.motivo+" · saldo "+fmt(x.saldo_resultante)));}
   body.append(el("h5","Abonos registrados en la app"));
   if(d.filas.length){const table=el("table",null,"cln-adm-table"),wrap=el("div",null,"cln-adm-table-wrap"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["FECHA","ABONO","RESTA","COBRADOR","Editar"]){const th=el("th",label);th.scope="col";head.append(th);}
-   for(const p of [...d.filas].reverse()){const tr=tb.insertRow();for(const v of [p.fecha,fmt(p.monto),fmt(p.saldo_resultante),p.cobrador])tr.insertCell().textContent=String(v??"—");const edit=button("Editar");edit.disabled=!!editRow||!p.revision;edit.onclick=()=>{if(busy||pending||editRow)return;if(dirty&&!confirm("¿Descartar el abono sin guardar?"))return;editRow=p;dirty=false;draw();};tr.insertCell().append(edit);}wrap.append(table);body.append(wrap);
+   for(const p of [...d.filas].reverse()){const tr=tb.insertRow();for(const v of [p.fecha,fmt(p.monto),fmt(p.saldo_resultante),p.cobrador])tr.insertCell().textContent=String(v??"—");const edit=button("Editar");edit.disabled=!!editRow||!p.revision||Number(d.descuentos||0)>0;edit.onclick=()=>{if(busy||pending||editRow)return;if(dirty&&!confirm("¿Descartar el abono sin guardar?"))return;editRow=p;dirty=false;draw();};tr.insertCell().append(edit);}wrap.append(table);body.append(wrap);
   }else body.append(el("p","Sin cobros posteriores al corte."));
   const printNew=button("Imprimir cobros posteriores al corte");body.append(printNew);
  printNew.onclick=async()=>{
@@ -1787,12 +1803,13 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
  try{
  const first=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:0});if(!live())return;if(first.error||!Array.isArray(first.data?.filas))throw Error(first.error?.message||"Consulta inválida");
  const snapshot=first.data,all=[...snapshot.filas];let more=snapshot.hay_mas;
- for(let page=1;more;page++){if(page>100)throw Error("Historial demasiado extenso");const x=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:page});if(!live())return;if(x.error||!Array.isArray(x.data?.filas)||String(x.data.saldo_operativo)!==String(snapshot.saldo_operativo))throw Error("El historial cambió; vuelve a consultar");all.push(...x.data.filas);more=x.data.hay_mas;}
+ for(let page=1;more;page++){if(page>100)throw Error("Historial demasiado extenso");const x=await SB.rpc("cln_detalle_cobros_v44",{...key,p_pagina:page});if(!live())return;if(x.error||!Array.isArray(x.data?.filas)||String(x.data.saldo_operativo)!==String(snapshot.saldo_operativo)||JSON.stringify(x.data.detalle_descuentos)!==JSON.stringify(snapshot.detalle_descuentos))throw Error("El historial cambió; vuelve a consultar");all.push(...x.data.filas);more=x.data.hay_mas;}
  const meta=el("p",row.cliente+" · Ruta: "+row.ruta+" · Saldo pendiente: "+fmt(snapshot.saldo_operativo??snapshot.saldo_historico));
  const table=el("table"),head=table.createTHead().insertRow(),tb=table.createTBody();for(const label of ["FECHA","ABONO","RESTA","COBRADOR"]){const th=el("th",label);head.append(th);}
  for(const p of all.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)))){const tr=tb.insertRow();for(const v of [p.fecha,fmt(p.monto),fmt(p.saldo_resultante),p.cobrador])tr.insertCell().textContent=String(v??"");}
  const note=el("p","Este documento contiene únicamente los cobros posteriores al corte confirmado. El historial original del Excel se imprime por separado.");
- clnPrintCardV52("COBROS DE TARJETA HISTÓRICA",[meta,table,note],live);
+ const discountPrint=el("div");for(const x of snapshot.detalle_descuentos||[])discountPrint.append(el("p","Descuento "+x.fecha+" · "+fmt(x.monto)+" · "+x.motivo+" · saldo "+fmt(x.saldo_resultante)));
+ clnPrintCardV52("COBROS DE TARJETA HISTÓRICA",[meta,table,discountPrint,note],live);
  }catch(e){if(live())status.textContent="No se pudo imprimir: "+String(e.message||e);}
  finally{printNew.disabled=false;}
  };
