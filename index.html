@@ -1276,7 +1276,7 @@ function clnOpenModalV83(target,title,options={}){
  const dialog=document.createElement("dialog");
  if(typeof dialog.showModal!=="function")return false;
  const previousFocus=document.activeElement;
- const pos={x:window.scrollX,y:window.scrollY};
+ const pos=options.position||{x:window.scrollX,y:window.scrollY};
  const nodes=[...(options.extra||[]),target].filter(n=>n?.isConnected);
  const anchors=nodes.map(n=>{const anchor=document.createComment("cln-v83-return");n.before(anchor);return {n,anchor};});
  dialog.className="cln-operation-dialog-v83";dialog.setAttribute("aria-label",title);
@@ -1310,14 +1310,14 @@ function clnOpenModalV83(target,title,options={}){
  clnModalRegistryV83.set(target,{dialog,requestClose});
  const status=clnHubDetail.querySelector(":scope > .cln-status");
  const sync=()=>{
-  if(!dialog.isConnected||moduleHub.hidden){if(dialog.open)dialog.close();restore();return;}
+  if(!dialog.isConnected||moduleHub.hidden||anchors.some(x=>!x.anchor.isConnected)){if(dialog.open)dialog.close();restore();return;}
   const value=status?.textContent||"";if(message.textContent!==value)message.textContent=value;
   if(options.autoClose&&(target.hidden||!target.hasChildNodes())){if(dialog.open)dialog.close();restore();}
  };
  observer=new MutationObserver(sync);
  if(status)observer.observe(status,{childList:true,subtree:true,characterData:true});
  observer.observe(moduleHub,{attributes:true,attributeFilter:["hidden"]});
- observer.observe(clnHubDetail,{childList:true});
+ observer.observe(clnHubDetail,{childList:true,subtree:true});
  observer.observe(target,{childList:true,attributes:true,attributeFilter:["hidden"]});
  try{dialog.showModal();sync();close.focus({preventScroll:true});return true;}
  catch(e){restore();return false;}
@@ -1354,8 +1354,8 @@ function arrangeNexusSections(groups,epoch,initialLabel=""){
   }
  };
  const openSection=index=>{
-  const before=selectedIndex;activate(index);
-  clnOpenModalV83(panels[index],groups[index][0],{afterClose:()=>activate(before)});
+  const before=selectedIndex,position={x:window.scrollX,y:window.scrollY};activate(index);
+  clnOpenModalV83(panels[index],groups[index][0],{position,afterClose:()=>activate(before)});
  };
  buttons.forEach((button,index)=>{
   button.onclick=()=>openSection(index);
@@ -2830,8 +2830,9 @@ function clnOpenAdministrativeProjection(id,token,status){
   };
   const settlementButton=document.createElement("button");settlementButton.type="button";settlementButton.className="g2";settlementButton.textContent="Liquidación diaria de rutas";settlementButton.setAttribute("aria-expanded","false");
   let settlementPanel=null;const settlementLabel=addRouteAction(settlementButton,"M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18");
-  settlementButton.onclick=()=>{if(!active())return;if(settlementPanel){if(!confirm("¿Cerrar liquidación? Comprueba que hayas guardado los datos ingresados."))return;settlementPanel.remove();settlementPanel=null;settlementButton.setAttribute("aria-expanded","false");settlementLabel.textContent="Liquidación diaria de rutas";return;}
-   const section=document.createElement("section");section.className="cln-adm-detail";settlementPanel=section;settlementButton.after(section);settlementButton.setAttribute("aria-expanded","true");settlementLabel.textContent="Cerrar liquidación de rutas";clnOpenSettlementsV39(section,()=>active()&&settlementPanel===section);clnOpenModalV83(section,"Liquidación diaria de rutas");
+  const hideSettlement=()=>{if(settlementPanel)settlementPanel.hidden=true;settlementButton.setAttribute("aria-expanded","false");settlementLabel.textContent="Liquidación diaria de rutas";};
+  settlementButton.onclick=()=>{if(!active())return;if(settlementPanel){settlementPanel.hidden=false;settlementButton.setAttribute("aria-expanded","true");settlementLabel.textContent="Cerrar liquidación de rutas";clnOpenModalV83(settlementPanel,"Liquidación diaria de rutas",{afterClose:hideSettlement});return;}
+   const section=document.createElement("section");section.className="cln-adm-detail";settlementPanel=section;settlementButton.after(section);settlementButton.setAttribute("aria-expanded","true");settlementLabel.textContent="Cerrar liquidación de rutas";clnOpenSettlementsV39(section,()=>active()&&settlementPanel===section);clnOpenModalV83(section,"Liquidación diaria de rutas",{afterClose:hideSettlement});
   };
 
  }
@@ -2854,7 +2855,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  let selection=0,pendingPayment=null;
  async function showPayroll(row){
   if(!active())return;
-  const seq=++selection;detailPanel.replaceChildren();payrollOpen=true;payrollDirty=false;
+  const seq=++selection;detailPanel.hidden=false;detailPanel.replaceChildren();payrollOpen=true;payrollDirty=false;
   list.hidden=true;searchArea.hidden=true;form.hidden=true;
   const back=document.createElement("button");back.type="button";back.className="g2";back.textContent="Volver a buscar planillas";
   back.onclick=()=>{if(payrollDirty&&!confirm("¿Volver a la búsqueda? Los cambios que no hayas guardado se perderán."))return;selection++;payrollOpen=false;payrollDirty=false;detailPanel.replaceChildren();list.hidden=false;searchArea.hidden=false;form.hidden=false;payrollSearch.focus();};
@@ -2873,8 +2874,8 @@ function clnOpenAdministrativeProjection(id,token,status){
  }
  function showPayments(row){
   if(pendingPayment){status.textContent="Hay un abono pendiente de verificar; reintentá la misma operación antes de cambiar de contrato.";return;}
-  const seq=++selection;detailPanel.replaceChildren();
-  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);const cardHeader=document.createElement("div");detailPanel.append(cardHeader);clnOpenModalV83(detailPanel,"Tarjeta de ruta · "+row.cliente,{autoClose:true,canClose:()=>{if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cerrar.";return false;}return true;}});
+  const seq=++selection;detailPanel.hidden=false;detailPanel.replaceChildren();
+  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);const cardHeader=document.createElement("div");detailPanel.append(cardHeader);clnOpenModalV83(detailPanel,"Tarjeta de ruta · "+row.cliente,{autoClose:true,canClose:()=>{if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cerrar.";return false;}return true;},afterClose:()=>{detailPanel.hidden=true;}});
   const paymentForm=document.createElement("form");paymentForm.className="cln-adm-filters";
   const add=(label,type)=>{const wrap=document.createElement("label");wrap.textContent=label;const input=document.createElement("input");input.type=type;input.required=true;wrap.append(input);paymentForm.append(wrap);return input;};
   const amount=add("Monto","number");amount.min="0.01";amount.step="0.01";amount.max=String(row.saldo_pendiente);
@@ -4393,8 +4394,8 @@ async function openIndependentModule(id){
        const see=document.createElement("button");see.className="g2";see.type="button";see.textContent="Ver historial";
        see.onclick=async()=>{
         if(token!==nexusViewEpoch||moduleHub.hidden)return;
-        see.disabled=true;report.replaceChildren();
-        const loading=document.createElement("p");loading.textContent="Cargando historial de "+seller.nombre+"…";report.append(loading);clnOpenModalV83(report,"Historial · "+seller.nombre);
+        see.disabled=true;report.hidden=false;report.replaceChildren();
+        const loading=document.createElement("p");loading.textContent="Cargando historial de "+seller.nombre+"…";report.append(loading);clnOpenModalV83(report,"Historial · "+seller.nombre,{afterClose:()=>{report.hidden=true;}});
         try{
          const [summaryResult,historyResult]=await Promise.all([
           SB.rpc("inv_resumen_vendedor",{p_vendedor_id:seller.id}),
