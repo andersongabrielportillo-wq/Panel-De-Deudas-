@@ -4042,7 +4042,7 @@ async function openIndependentModule(id){
    const frequency=choose("Frecuencia",[["semanal","Semanal"],["quincenal","Quincenal"],["mensual","Mensual"]]);
    const plan=choose("Plan",[["normal","Normal"],["3_pagos","3 pagos"],["6_pagos","6 pagos"]]);
    const installment=field("Cuota","number");installment.min="0";installment.step="0.01";
-   const initialBalance=field("Saldo inicial","number");initialBalance.min="0";initialBalance.step="0.01";
+   const initialBalance=field("Saldo inicial calculado","number");initialBalance.min="0";initialBalance.step="0.01";initialBalance.readOnly=true;
    const planDate=field("Fecha inicial del plan","date");
    const route=choose("Ruta",[]);clnFillActiveRoutesV42(route);route.required=modality.value==="credito";modality.addEventListener("change",()=>{route.required=modality.value==="credito";});
    const collectionDay=field("Día de cobro");
@@ -4051,11 +4051,19 @@ async function openIndependentModule(id){
    const deposit=field("Prima","number",true);deposit.min="0";deposit.step="0.01";deposit.value="0";
    const depositReceived=document.createElement("label");
    const depositCheckbox=document.createElement("input");depositCheckbox.type="checkbox";depositReceived.append(depositCheckbox,document.createTextNode(" Prima recibida"));draftForm.append(depositReceived);
-   const detailsTitle=document.createElement("h5");detailsTitle.textContent="Artículos del contrato";draftForm.append(detailsTitle);
-   const details=document.createElement("div");draftForm.append(details);
+   const articleSection=document.createElement("section");articleSection.className="cln-contract-articles-v81";
+   const detailsTitle=document.createElement("h5");detailsTitle.textContent="Artículos de la venta";articleSection.append(detailsTitle);
+   const details=document.createElement("div");details.className="cln-contract-lines-v81";articleSection.append(details);draftForm.append(articleSection);
+   const totalBox=document.createElement("div");totalBox.className="cln-contract-totals-v81";totalBox.setAttribute("aria-live","polite");
+   const money81=n=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(n/100);
+   const totalFields={};for(const [k,label] of [["total","Total de la venta"],["prima","Prima"],["saldo","Saldo inicial"],["comision","Comisión estimada"]]){const block=document.createElement("div"),caption=document.createElement("span"),value=document.createElement("strong");caption.textContent=label;value.textContent=money81(0);block.append(caption,value);totalBox.append(block);totalFields[k]=value;}
    const contractLines=[];const dueNote=document.createElement("small");dueNote.className="cln-field-helper";draftForm.insertBefore(dueNote,depositReceived);const commissionNote=document.createElement("small");commissionNote.className="cln-field-helper";draftForm.insertBefore(commissionNote,depositReceived);
    const recalcContractCommission=()=>{let total=0,previous=0,bonus=0;const validLines=contractLines.filter(line=>line.item.value&&Number.isInteger(Number(line.qty.value))&&Number(line.qty.value)>0&&line.price.value!==""&&Number.isFinite(Number(line.price.value))&&Number(line.price.value)>=0);const units=validLines.reduce((sum,line)=>sum+Number(line.qty.value),0);const onlyDeposit=units===1&&Number(deposit.value)>=40;
     for(const line of contractLines){const price=Number(line.price.value),qty=Number(line.qty.value);if(validLines.includes(line)){total+=Math.round(price*100)*qty;bonus+=clnBatteryBonusCents(inventory.find(x=>String(x.id)===line.item.value)?.nombre,qty);}const netBase=date.value>='2026-12-01'?Math.max(0,total-Math.round((Number(deposit.value)||0)*100)):total;const next=onlyDeposit?0:Math.round(netBase*9/100)+bonus;line.lineCommission.value=((next-previous)/100).toFixed(2);previous=next;}commission.value=(previous/100).toFixed(2);
+    const primaCents=Math.round((Number(deposit.value)||0)*100),netCents=total-primaCents;
+    initialBalance.value=validLines.length&&netCents>=0?(netCents/100).toFixed(2):"";
+    totalFields.total.textContent=money81(total);totalFields.prima.textContent=money81(primaCents);totalFields.saldo.textContent=netCents>=0?money81(netCents):"Prima supera total";totalFields.comision.textContent=money81(previous);
+    contractLines.forEach((line,i)=>{line.heading.textContent="Artículo "+(i+1);line.remove.disabled=contractLines.length===1;});
     const due=modality.value==="credito"&&validLines.length?clnDueV52(date.value,total/100,Number(deposit.value)):"";dueNote.textContent=due?"Vencimiento calculado: "+due:"Vencimiento: completa fecha, artículos y prima.";
     commissionNote.textContent=onlyDeposit?"Solo prima":date.value>="2026-12-01"?"9 % sobre venta menos prima + bonos":"Regla anterior: 9 % sobre venta + bonos";if(supervisor.value)commissionNote.textContent+=" · Supervisor: $"+(Math.round(total/100)/100).toFixed(2);
    };
@@ -4066,23 +4074,23 @@ async function openIndependentModule(id){
    if(stockResult.error)throw Error(stockResult.error.message||"No se pudieron consultar existencias");
    const stockByItem=new Map((stockResult.data||[]).map(row=>[String(row.item_id),Number(row.existencias)]));
    if(token!==nexusViewEpoch||moduleHub.hidden)return;
-   const addDetail=document.createElement("button");addDetail.type="button";addDetail.className="g2";addDetail.textContent="Agregar artículo";
+   const addDetail=document.createElement("button");addDetail.type="button";addDetail.className="g2";addDetail.textContent="+ Agregar otro artículo";addDetail.className="g2 cln-add-product-v81";
    const newDetail=()=>{
     if(contractLines.length>=100)return;
-    const wrap=document.createElement("div"),item=document.createElement("select");item.required=true;item.setAttribute("aria-label","Artículo de contrato");
+    const wrap=document.createElement("div"),item=document.createElement("select"),heading=document.createElement("strong");wrap.className="cln-contract-line-v81";heading.className="cln-line-title-v81";item.required=true;item.setAttribute("aria-label","Artículo de contrato");
     fillSelect(item,inventory,"Seleccionar artículo");
-    const qty=document.createElement("input");qty.type="number";qty.required=true;qty.min="1";qty.step="1";qty.placeholder="Cantidad";
+    const qty=document.createElement("input");qty.type="number";qty.required=true;qty.min="1";qty.step="1";qty.placeholder="Cantidad";qty.value="1";qty.setAttribute("aria-label","Cantidad del artículo");
     const price=document.createElement("input");price.type="number";price.required=true;price.min="0";price.step="0.01";price.placeholder="Precio a crédito";
     const lineCommission=document.createElement("input");lineCommission.type="number";lineCommission.required=true;lineCommission.min="0";lineCommission.step="0.01";lineCommission.value="0";lineCommission.placeholder="Comisión por línea (incluye bono)";lineCommission.readOnly=true;
     const remove=document.createElement("button");remove.type="button";remove.className="g2";remove.textContent="Quitar";
     const availability=document.createElement("small");availability.className="cln-field-helper";availability.textContent="Selecciona un artículo para consultar existencias.";
     const showStock=()=>{const n=stockByItem.get(item.value);availability.textContent=item.value?(n==null?"Existencia sin registrar":n>0?"En existencia: "+n:"Sin existencia: 0"):"Selecciona un artículo para consultar existencias.";};
-    const line={wrap,item,qty,price,lineCommission,showStock};contractLines.push(line);
+    const line={wrap,item,qty,price,lineCommission,showStock,heading,remove};contractLines.push(line);
     remove.onclick=()=>{if(contractLines.length<=1)return;contractLines.splice(contractLines.indexOf(line),1);wrap.remove();recalcContractCommission()};
-    qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);item.addEventListener("change",showStock);wrap.append(item,availability,qty,price,lineCommission,remove);details.append(wrap);recalcContractCommission();
+    qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);item.addEventListener("change",showStock);wrap.append(heading,item,availability,qty,price,lineCommission,remove);details.append(wrap);recalcContractCommission();
     if(clnHubDetail.contains(wrap))clnEnhanceArticleSearch(wrap);
    };
-   addDetail.onclick=newDetail;newDetail();draftForm.append(addDetail);
+   addDetail.onclick=()=>{newDetail();captureDraft();};newDetail();articleSection.append(addDetail,totalBox);
    const draftNotes=document.createElement("textarea");draftNotes.placeholder="Observaciones";draftNotes.setAttribute("aria-label","Observaciones de contrato");draftForm.append(draftNotes);
    const draftButton=document.createElement("button");draftButton.type="submit";draftButton.className="g2";draftButton.textContent=pendingDeliveryMode?"Registrar entrega pendiente":"Registrar contrato";draftForm.append(draftButton);
    const saveNotice=document.createElement("p");saveNotice.setAttribute("role","alert");saveNotice.className="cln-save-notice-v48";draftForm.append(saveNotice);
@@ -5053,4 +5061,5 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
 })();
 </script>
 <style id="cln-v80-ui">@media screen{#clnModuleHub .cln-manual-return-v80{grid-column:1/-1;flex-basis:100%;width:100%;min-width:0}#clnModuleHub .cln-manual-line-v80{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;border:1px solid var(--bd);border-radius:10px;padding:12px;margin:8px 0}#clnModuleHub .cln-manual-line-v80 label:first-child{flex:1 1 240px}#clnModuleHub .cln-manual-options-v80{display:grid;gap:4px;max-height:220px;overflow:auto;flex-basis:100%;order:5}#clnModuleHub .cln-manual-options-v80:empty{display:none}#clnModuleHub .cln-manual-options-v80 button{text-align:left}#clnModuleHub .cln-manual-line-v80 strong{font-size:14px;flex-basis:100%;order:6}#clnModuleHub .cln-manual-line-v80 strong:empty{display:none}}</style>
+<style id="cln-v81-ui">@media screen{#clnHubDetail .cln-contract-articles-v81{flex:1 0 100%;width:100%;border:1px solid var(--bd);padding:16px;border-radius:14px;box-sizing:border-box;min-width:0}#clnHubDetail .cln-contract-articles-v81 h5{font-size:19px;margin:0 0 12px}#clnHubDetail .cln-contract-lines-v81{display:grid;gap:12px}#clnHubDetail .cln-contract-line-v81{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px;border:1px solid var(--bd);border-radius:10px}#clnHubDetail .cln-contract-line-v81 .cln-line-title-v81,#clnHubDetail .cln-contract-line-v81 .cln-article-picker,#clnHubDetail .cln-contract-line-v81 .cln-field-helper{grid-column:1/-1}#clnHubDetail .cln-add-product-v81{width:100%;margin:12px 0;background:var(--ac);color:white;font-size:16px!important}#clnHubDetail .cln-contract-totals-v81{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px;background:var(--in);border-radius:10px}#clnHubDetail .cln-contract-totals-v81 div{display:grid;gap:4px}#clnHubDetail .cln-contract-totals-v81 strong{font-size:20px}#clnHubDetail .cln-contract-totals-v81 span{font-size:14px}#clnHubDetail .cln-roles-v81{margin:12px 0}#clnHubDetail .cln-roles-v81[hidden],#clnHubDetail .cln-roles-v81 form[hidden]{display:none!important}}@media(max-width:550px){#clnHubDetail .cln-contract-line-v81{grid-template-columns:1fr}}</style>
 </body></html>
