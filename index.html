@@ -4127,7 +4127,7 @@ async function openIndependentModule(id){
     const subtotalLabel=document.createElement("span"),subtotal=document.createElement("strong");subtotalLabel.className="cln-combo-subtotal-v81";subtotalLabel.append(document.createTextNode("Subtotal: "),subtotal);
     const showStock=()=>{const n=stockByItem.get(item.value);const requested=contractLines.filter(x=>x.item.value===item.value).reduce((a,x)=>a+(Number(x.qty.value)||0),0);availability.textContent=item.value?(n==null?"Existencia sin registrar":"Existencia: "+n+(requested>n?" · Solicitadas: "+requested+" (insuficiente)":"")):"Selecciona un artículo";availability.dataset.stockWarning=item.value&&n!=null&&requested>n?"1":"0";};
     const line={wrap,item,qty,price,lineCommission,showStock,title,subtotal,remove};contractLines.push(line);
-    remove.onclick=()=>{if(contractLines.length<=1)return;contractLines.splice(contractLines.indexOf(line),1);wrap.remove();recalcContractCommission()};
+    remove.onclick=()=>{if(contractLines.length<=1)return;contractLines.splice(contractLines.indexOf(line),1);wrap.remove();recalcContractCommission();captureDraft();};
     qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);item.addEventListener("change",showStock);lineCommission.hidden=true;wrap.append(title,item,availability,qty,price,lineCommission,subtotalLabel,remove);details.append(wrap);recalcContractCommission();
     if(clnHubDetail.contains(wrap))clnEnhanceArticleSearch(wrap);
    };
