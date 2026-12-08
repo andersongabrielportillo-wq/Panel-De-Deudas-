@@ -1268,6 +1268,61 @@ async function clnShowModuleHistory(modulo){
 document.getElementById("debtHistoryBtn").onclick=()=>void clnShowModuleHistory("deudas");
 
 // Navegación secundaria visual: mover nodos no altera RPC, listeners, formularios ni permisos.
+// v83: use existing DOM nodes so the same handlers, drafts and RPCs remain in force.
+const clnModalRegistryV83=new WeakMap();
+function clnOpenModalV83(target,title,options={}){
+ if(!target?.isConnected||moduleHub.hidden||!clnHubDetail.contains(target))return false;
+ if(clnModalRegistryV83.has(target))return true;
+ const dialog=document.createElement("dialog");
+ if(typeof dialog.showModal!=="function")return false;
+ const previousFocus=document.activeElement;
+ const pos={x:window.scrollX,y:window.scrollY};
+ const nodes=[...(options.extra||[]),target].filter(n=>n?.isConnected);
+ const anchors=nodes.map(n=>{const anchor=document.createComment("cln-v83-return");n.before(anchor);return {n,anchor};});
+ dialog.className="cln-operation-dialog-v83";dialog.setAttribute("aria-label",title);
+ const header=document.createElement("header");header.className="cln-dialog-head-v83";
+ const h=document.createElement("h3");h.textContent=title;
+ const close=document.createElement("button");close.type="button";close.className="g2";close.textContent="Cerrar";close.setAttribute("aria-label","Cerrar "+title);
+ header.append(h,close);
+ const message=document.createElement("p");message.className="cln-dialog-status-v83";message.setAttribute("role","status");
+ const body=document.createElement("div");body.className="cln-dialog-body-v83";
+ dialog.append(header,message,body);clnHubDetail.append(dialog);
+ for(const n of nodes)body.append(n);
+ let done=false,observer=null;
+ function restore(){
+  if(done)return;done=true;observer?.disconnect();clnModalRegistryV83.delete(target);
+  const dock=document.getElementById("clnTableDockV74");if(dock&&dialog.contains(dock)){document.body.append(dock);dock.hidden=true;}
+  for(const {n,anchor} of anchors){if(anchor.isConnected&&dialog.contains(n))anchor.replaceWith(n);else anchor.remove();}
+  dialog.remove();
+  if(!moduleHub.hidden&&target.isConnected){
+   options.afterClose?.();
+   if(previousFocus?.isConnected&&!previousFocus.closest("[hidden],[inert]"))previousFocus.focus({preventScroll:true});
+   if(!clnHubDetail.querySelector("dialog[open]"))window.scrollTo({top:pos.y,left:pos.x,behavior:"instant"});
+  }
+ }
+ function requestClose(){
+  if(done)return;
+  if(options.canClose&&options.canClose()===false)return;
+  if(dialog.open)dialog.close();restore();
+ }
+ close.onclick=requestClose;dialog.addEventListener("cancel",e=>{e.preventDefault();requestClose();});
+ dialog.addEventListener("close",restore);
+ clnModalRegistryV83.set(target,{dialog,requestClose});
+ const status=clnHubDetail.querySelector(":scope > .cln-status");
+ const sync=()=>{
+  if(!dialog.isConnected||moduleHub.hidden){if(dialog.open)dialog.close();restore();return;}
+  const value=status?.textContent||"";if(message.textContent!==value)message.textContent=value;
+  if(options.autoClose&&(target.hidden||!target.hasChildNodes())){if(dialog.open)dialog.close();restore();}
+ };
+ observer=new MutationObserver(sync);
+ if(status)observer.observe(status,{childList:true,subtree:true,characterData:true});
+ observer.observe(moduleHub,{attributes:true,attributeFilter:["hidden"]});
+ observer.observe(clnHubDetail,{childList:true});
+ observer.observe(target,{childList:true,attributes:true,attributeFilter:["hidden"]});
+ try{dialog.showModal();sync();close.focus({preventScroll:true});return true;}
+ catch(e){restore();return false;}
+}
+
 function arrangeNexusSections(groups,epoch,initialLabel=""){
  if(epoch!==nexusViewEpoch||moduleHub.hidden)return;
  const tabs=document.createElement("nav");
@@ -1287,8 +1342,10 @@ function arrangeNexusSections(groups,epoch,initialLabel=""){
   panel.append(heading,...nodes);
   tabs.append(button);buttons.push(button);panels.push(panel);
  }
+ let selectedIndex=0;
  const activate=index=>{
   if(epoch!==nexusViewEpoch||moduleHub.hidden)return;
+  selectedIndex=index;
   for(let i=0;i<buttons.length;i++){
    const active=i===index;
    buttons[i].setAttribute("aria-selected",String(active));
@@ -1296,8 +1353,12 @@ function arrangeNexusSections(groups,epoch,initialLabel=""){
    panels[i].hidden=!active;panels[i].inert=!active;
   }
  };
+ const openSection=index=>{
+  const before=selectedIndex;activate(index);
+  clnOpenModalV83(panels[index],groups[index][0],{afterClose:()=>activate(before)});
+ };
  buttons.forEach((button,index)=>{
-  button.onclick=()=>activate(index);
+  button.onclick=()=>openSection(index);
   button.onkeydown=event=>{
    let next=index;
    if(event.key==="ArrowRight")next=(index+1)%buttons.length;
@@ -1305,7 +1366,7 @@ function arrangeNexusSections(groups,epoch,initialLabel=""){
    else if(event.key==="Home")next=0;
    else if(event.key==="End")next=buttons.length-1;
    else return;
-   event.preventDefault();activate(next);buttons[next].focus();
+   event.preventDefault();buttons[next].focus();openSection(next);
   };
  });
  clnHubDetail.insertBefore(tabs,clnHubDetail.children[4]||null);
@@ -2098,7 +2159,7 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
   finally{moving=false;if(active()&&seq===cardSeq){card.inert=false;setNav();}}
  }
  left.onclick=()=>void navigate(-1);right.onclick=()=>void navigate(1);nav.append(left,number,right);
- const h=document.createElement("h4");h.textContent="Tarjeta histórica · "+row.cliente;const p=document.createElement("p");p.textContent="Cargando detalle original…";card.append(back,nav,navStatus,h,p);moveControls(row,card,async dest=>{cardSeq++;card.hidden=true;card.replaceChildren();list.hidden=false;form.hidden=false;pager.hidden=false;filters={ruta:dest,busqueda:"",estado:""};query.value="";page=0;await load();});card.scrollIntoView({block:"start",behavior:"smooth"});
+ const h=document.createElement("h4");h.textContent="Tarjeta histórica · "+row.cliente;const p=document.createElement("p");p.textContent="Cargando detalle original…";card.append(back,nav,navStatus,h,p);moveControls(row,card,async dest=>{cardSeq++;card.hidden=true;card.replaceChildren();list.hidden=false;form.hidden=false;pager.hidden=false;filters={ruta:dest,busqueda:"",estado:""};query.value="";page=0;await load();});clnOpenModalV83(card,"Tarjeta histórica",{autoClose:true,canClose:()=>{card.querySelector("button")?.click();return card.hidden;}});
  try{const {data,error}=await SB.rpc(row.origen==="excel_v43"?"cln_tarjeta_archivo_v43":"cln_consultar_tarjeta_excel",{p_ruta:row.ruta_original||row.ruta,p_fila:row.fila,p_columna:row.columna});
  if(!active()||seq!==cardSeq)return;if(error||!Array.isArray(data?.filas))throw Error(error?.message||"Respuesta inválida");
  p.textContent=clnRouteInfoV42(row.ruta).label+" · "+data.articulo+" · "+(data.vendedor||"");
@@ -2508,10 +2569,11 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  host.replaceChildren(tabs,period,reportPanel,salesPanel,detailsPanel,registerPanel,historicalPanel);
  let data=null,blocks=[],loading=false,searching=false,writing=false,selected="resumen",reloadNeeded=false;
  const choices=[["resumen","Resumen",reportPanel],["ventas","Ventas",salesPanel],["cancelada","Canceladas",detailsPanel],["devolucion","Devoluciones",detailsPanel],["depurada","Depuradas",detailsPanel],["descuento","Descuentos",detailsPanel],["registro","Registrar cierre",registerPanel],["historico","Histórico de cierres",historicalPanel]];
- const tabButtons=choices.map(([key,label,panel])=>{const btn=button(label);btn.classList.add("cln-subtab");btn.setAttribute("role","tab");btn.id="clnLibroTab_"+key;btn.setAttribute("aria-controls",panel.id||("clnLibroPanel_"+key));panel.id=btn.getAttribute("aria-controls");panel.setAttribute("role","tabpanel");btn.onclick=()=>selectTab(key);tabs.append(btn);return btn;});
+ const tabButtons=choices.map(([key,label,panel])=>{const btn=button(label);btn.classList.add("cln-subtab");btn.setAttribute("role","tab");btn.id="clnLibroTab_"+key;btn.setAttribute("aria-controls",panel.id||("clnLibroPanel_"+key));panel.id=btn.getAttribute("aria-controls");panel.setAttribute("role","tabpanel");btn.onclick=()=>openLedgerTab(key);tabs.append(btn);return btn;});
  function selectTab(key){if(writing)return;selected=key;const isDetail=["cancelada","devolucion","depurada","descuento"].includes(key);for(let i=0;i<choices.length;i++){const on=choices[i][0]===key;tabButtons[i].setAttribute("aria-selected",String(on));tabButtons[i].tabIndex=on?0:-1;}
  reportPanel.hidden=key!=="resumen";salesPanel.hidden=key!=="ventas";registerPanel.hidden=key!=="registro";detailsPanel.hidden=!isDetail;historicalPanel.hidden=key!=="historico";period.hidden=key==="ventas"||key==="registro"||key==="historico";if(key==="historico"&&!historicalPanel.hasChildNodes())openHistoricalLedger();if(key==="ventas"&&!salesPanel.querySelector("[data-cln-active-ledger]")){openActiveLedger();salesPanel.firstElementChild.dataset.clnActiveLedger="1";}if(isDetail){filter.value=key;drawDetails();}const current=choices.find(x=>x[0]===key);current[2].setAttribute("aria-labelledby","clnLibroTab_"+key);}
- tabs.addEventListener("keydown",e=>{const i=choices.findIndex(x=>x[0]===selected);let j;if(e.key==="ArrowRight")j=(i+1)%choices.length;else if(e.key==="ArrowLeft")j=(i+choices.length-1)%choices.length;else if(e.key==="Home")j=0;else if(e.key==="End")j=choices.length-1;else return;e.preventDefault();selectTab(choices[j][0]);tabButtons[choices.findIndex(x=>x[0]===selected)].focus();});
+ function openLedgerTab(key){if(writing)return;selectTab(key);if(key==="resumen")return;const choice=choices.find(x=>x[0]===key);clnOpenModalV83(choice[2],choice[1],{extra:period.hidden?[]:[period],canClose:()=>!writing,afterClose:()=>selectTab("resumen")});}
+ tabs.addEventListener("keydown",e=>{const i=choices.findIndex(x=>x[0]===selected);let j;if(e.key==="ArrowRight")j=(i+1)%choices.length;else if(e.key==="ArrowLeft")j=(i+choices.length-1)%choices.length;else if(e.key==="Home")j=0;else if(e.key==="End")j=choices.length-1;else return;e.preventDefault();tabButtons[j].focus();openLedgerTab(choices[j][0]);});
  selectTab("resumen");
  const live=()=>active()&&host.isConnected;
  const table=(headers,rows)=>{const t=el("table",null,"cln-adm-table"),h=t.createTHead().insertRow();for(const x of headers){const th=el("th",x);th.scope="col";h.append(th);}const body=t.createTBody();for(const row of rows){const tr=body.insertRow();for(const x of row)tr.insertCell().textContent=String(x??"—");}return t;};
@@ -2754,22 +2816,22 @@ function clnOpenAdministrativeProjection(id,token,status){
   const historicButton=document.createElement("button");historicButton.type="button";historicButton.className="g2";historicButton.textContent="Consultar tarjetas históricas";
   const historicPanel=document.createElement("section");historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");
   const historicLabel=addRouteAction(historicButton,"M3 5h18v14H3z M3 10h18 M7 15h3");routeActions.append(historicPanel);
-  historicButton.onclick=()=>{if(!active())return;historicPanel.hidden=!historicPanel.hidden;historicButton.setAttribute("aria-expanded",String(!historicPanel.hidden));historicLabel.textContent=historicPanel.hidden?"Consultar tarjetas históricas":"Ocultar tarjetas históricas";if(!historicPanel.hidden&&!historicPanel.hasChildNodes())clnOpenHistoricalRoutes(historicPanel,active);};
-  openRouteArchive=key=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicLabel.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,"",key);historicPanel.scrollIntoView({block:"start",behavior:"smooth"});};
-  showHistoricalSearch=term=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicLabel.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,term);};
+  historicButton.onclick=()=>{if(!active())return;historicPanel.hidden=!historicPanel.hidden;historicButton.setAttribute("aria-expanded",String(!historicPanel.hidden));historicLabel.textContent=historicPanel.hidden?"Consultar tarjetas históricas":"Ocultar tarjetas históricas";if(!historicPanel.hidden){if(!historicPanel.hasChildNodes())clnOpenHistoricalRoutes(historicPanel,active);clnOpenModalV83(historicPanel,"Tarjetas históricas",{afterClose:()=>{historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");historicLabel.textContent="Consultar tarjetas históricas";}});}};
+  openRouteArchive=key=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicLabel.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,"",key);clnOpenModalV83(historicPanel,"Tarjetas históricas",{afterClose:()=>{historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");historicLabel.textContent="Consultar tarjetas históricas";}});};
+  showHistoricalSearch=term=>{if(!active())return;historicPanel.hidden=false;historicButton.setAttribute("aria-expanded","true");historicLabel.textContent="Ocultar tarjetas históricas";historicPanel.replaceChildren();clnOpenHistoricalRoutes(historicPanel,()=>active()&&!historicPanel.hidden,term);clnOpenModalV83(historicPanel,"Tarjetas históricas",{afterClose:()=>{historicPanel.hidden=true;historicButton.setAttribute("aria-expanded","false");historicLabel.textContent="Consultar tarjetas históricas";}});};
   const routeReportButton=document.createElement("button");routeReportButton.type="button";routeReportButton.className="g2";routeReportButton.textContent="Total de rutas · Quincenal";routeReportButton.setAttribute("aria-expanded","false");
   let routeReportPanel=null;const routeReportLabel=addRouteAction(routeReportButton,"M3 3h18v18H3z M3 8h18 M8 8v13 M14 8v13 M3 14h18");
-  routeReportButton.onclick=()=>{if(!active())return;if(routeReportPanel){routeReportPanel.remove();routeReportPanel=null;routeReportButton.setAttribute("aria-expanded","false");routeReportLabel.textContent="Total de rutas · Quincenal";return;}const section=document.createElement("section");section.className="cln-adm-detail";routeReportPanel=section;routeReportButton.after(section);routeReportButton.setAttribute("aria-expanded","true");routeReportLabel.textContent="Ocultar total de rutas";clnOpenRouteReportV56(section,()=>active()&&routeReportPanel===section);};
+  routeReportButton.onclick=()=>{if(!active())return;if(routeReportPanel){routeReportPanel.remove();routeReportPanel=null;routeReportButton.setAttribute("aria-expanded","false");routeReportLabel.textContent="Total de rutas · Quincenal";return;}const section=document.createElement("section");section.className="cln-adm-detail";routeReportPanel=section;routeReportButton.after(section);routeReportButton.setAttribute("aria-expanded","true");routeReportLabel.textContent="Ocultar total de rutas";clnOpenRouteReportV56(section,()=>active()&&routeReportPanel===section);clnOpenModalV83(section,"Total de rutas · Quincenal",{afterClose:()=>{routeReportButton.click();}});};
   const reportButton=document.createElement("button");reportButton.type="button";reportButton.className="g2";reportButton.textContent="Reporte de cobros";reportButton.setAttribute("aria-expanded","false");
   let reportPanel=null;const reportLabel=addRouteAction(reportButton,"M3 20h18 M5 20V12h4v8 M10 20V8h4v12 M15 20V4h4v16");
   reportButton.onclick=()=>{if(!active())return;if(reportPanel){reportPanel.remove();reportPanel=null;reportButton.setAttribute("aria-expanded","false");reportLabel.textContent="Reporte de cobros";return;}
    const section=document.createElement("section");section.className="cln-adm-detail";reportPanel=section;reportButton.after(section);reportButton.setAttribute("aria-expanded","true");reportLabel.textContent="Ocultar reporte de cobros";
-   clnOpenCollectionsReportV38(section,()=>active()&&reportPanel===section);
+   clnOpenCollectionsReportV38(section,()=>active()&&reportPanel===section);clnOpenModalV83(section,"Reporte de cobros",{afterClose:()=>reportButton.click()});
   };
   const settlementButton=document.createElement("button");settlementButton.type="button";settlementButton.className="g2";settlementButton.textContent="Liquidación diaria de rutas";settlementButton.setAttribute("aria-expanded","false");
   let settlementPanel=null;const settlementLabel=addRouteAction(settlementButton,"M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18");
   settlementButton.onclick=()=>{if(!active())return;if(settlementPanel){if(!confirm("¿Cerrar liquidación? Comprueba que hayas guardado los datos ingresados."))return;settlementPanel.remove();settlementPanel=null;settlementButton.setAttribute("aria-expanded","false");settlementLabel.textContent="Liquidación diaria de rutas";return;}
-   const section=document.createElement("section");section.className="cln-adm-detail";settlementPanel=section;settlementButton.after(section);settlementButton.setAttribute("aria-expanded","true");settlementLabel.textContent="Cerrar liquidación de rutas";clnOpenSettlementsV39(section,()=>active()&&settlementPanel===section);
+   const section=document.createElement("section");section.className="cln-adm-detail";settlementPanel=section;settlementButton.after(section);settlementButton.setAttribute("aria-expanded","true");settlementLabel.textContent="Cerrar liquidación de rutas";clnOpenSettlementsV39(section,()=>active()&&settlementPanel===section);clnOpenModalV83(section,"Liquidación diaria de rutas");
   };
 
  }
@@ -2798,7 +2860,7 @@ function clnOpenAdministrativeProjection(id,token,status){
   back.onclick=()=>{if(payrollDirty&&!confirm("¿Volver a la búsqueda? Los cambios que no hayas guardado se perderán."))return;selection++;payrollOpen=false;payrollDirty=false;detailPanel.replaceChildren();list.hidden=false;searchArea.hidden=false;form.hidden=false;payrollSearch.focus();};
   detailPanel.append(back);
   detailPanel.oninput=()=>{payrollDirty=true;};
-  detailPanel.scrollIntoView({block:"start",behavior:"smooth"});
+  clnOpenModalV83(detailPanel,"Planilla · "+row.vendedor,{autoClose:true,canClose:()=>{back.click();return !payrollOpen;}});
   const range={from:activeRange.from,to:activeRange.to};
   const valid=()=>active()&&seq===selection;
   const title=document.createElement("h4");title.textContent="Planilla · "+row.vendedor;detailPanel.append(title);
@@ -2812,7 +2874,7 @@ function clnOpenAdministrativeProjection(id,token,status){
  function showPayments(row){
   if(pendingPayment){status.textContent="Hay un abono pendiente de verificar; reintentá la misma operación antes de cambiar de contrato.";return;}
   const seq=++selection;detailPanel.replaceChildren();
-  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);const cardHeader=document.createElement("div");detailPanel.append(cardHeader);detailPanel.scrollIntoView({block:"start",behavior:"smooth"});
+  const title=document.createElement("h4");title.textContent="Tarjeta de ruta · "+row.cliente;const info=document.createElement("p");info.textContent="RUTA: "+(row.ruta||"")+" · VALOR: "+money.format(Number(row.total))+" · RESTA: "+money.format(Number(row.saldo_pendiente));detailPanel.append(title,info);const cardHeader=document.createElement("div");detailPanel.append(cardHeader);clnOpenModalV83(detailPanel,"Tarjeta de ruta · "+row.cliente,{autoClose:true,canClose:()=>{if(pendingPayment){status.textContent="Verificá el abono pendiente antes de cerrar.";return false;}return true;}});
   const paymentForm=document.createElement("form");paymentForm.className="cln-adm-filters";
   const add=(label,type)=>{const wrap=document.createElement("label");wrap.textContent=label;const input=document.createElement("input");input.type=type;input.required=true;wrap.append(input);paymentForm.append(wrap);return input;};
   const amount=add("Monto","number");amount.min="0.01";amount.step="0.01";amount.max=String(row.saldo_pendiente);
@@ -3728,7 +3790,7 @@ async function openIndependentModule(id){
    const roleMoney=v=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v)||0);
    roleLoad.onclick=async()=>{
     if(!editing||roleBusy||editPending||rolePending||token!==nexusViewEpoch||moduleHub.hidden)return;
-    const n=editEpoch,rr=++roleRevision,id=editing.id;roleBusy=true;roleLoad.disabled=true;roleHost.replaceChildren();roleStatus.textContent="Consultando vendedor y supervisión…";
+    const n=editEpoch,rr=++roleRevision,id=editing.id;roleBusy=true;roleLoad.disabled=true;roleHost.replaceChildren();roleStatus.textContent="Consultando vendedor y supervisión…";clnOpenModalV83(rolePanel,"Corregir vendedor y supervisor",{canClose:()=>{if(roleBusy||rolePending){roleStatus.textContent="Verificá la operación antes de cerrar.";return false;}return true;}});
     try{
      const {data:z,error}=await SB.rpc("cln_consultar_roles_contrato_v81",{p_id:id});
      if(n!==editEpoch||rr!==roleRevision||token!==nexusViewEpoch||moduleHub.hidden)return;
@@ -4332,7 +4394,7 @@ async function openIndependentModule(id){
        see.onclick=async()=>{
         if(token!==nexusViewEpoch||moduleHub.hidden)return;
         see.disabled=true;report.replaceChildren();
-        const loading=document.createElement("p");loading.textContent="Cargando historial de "+seller.nombre+"…";report.append(loading);
+        const loading=document.createElement("p");loading.textContent="Cargando historial de "+seller.nombre+"…";report.append(loading);clnOpenModalV83(report,"Historial · "+seller.nombre);
         try{
          const [summaryResult,historyResult]=await Promise.all([
           SB.rpc("inv_resumen_vendedor",{p_vendedor_id:seller.id}),
@@ -4371,7 +4433,7 @@ async function openIndependentModule(id){
            const contact=document.createElement("section");contact.hidden=true;view.setAttribute("aria-expanded","false");
            view.onclick=async()=>{
             if(!contact.hidden){contact.hidden=true;view.setAttribute("aria-expanded","false");return;}
-            view.disabled=true;contact.hidden=false;view.setAttribute("aria-expanded","true");contact.textContent="Consultando…";
+            view.disabled=true;contact.hidden=false;view.setAttribute("aria-expanded","true");contact.textContent="Consultando…";clnOpenModalV83(contact,"Datos del contrato",{afterClose:()=>{contact.hidden=true;view.setAttribute("aria-expanded","false");}});
             try{const {data,error}=await SB.rpc("inv_detalle_contrato",{p_contrato_id:row.contrato_id});
              if(token!==nexusViewEpoch||moduleHub.hidden||!contact.isConnected)return;
              if(error||!data)throw Error(error?.message||"Contrato no encontrado");
@@ -5091,8 +5153,8 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
  const left=document.createElement("button"),right=document.createElement("button"),range=document.createElement("input");for(const b of [left,right])b.type="button";left.textContent="‹";right.textContent="›";left.setAttribute("aria-label","Desplazar a la izquierda");right.setAttribute("aria-label","Desplazar a la derecha");range.type="range";range.min="0";range.max="0";range.value="0";range.setAttribute("aria-label","Mover tabla horizontalmente");dock.append(left,range,right);document.body.append(dock);
  let target=null,preferred=null,frame=0;const boxes=()=>Array.from(detail.querySelectorAll(".cln-adm-table-wrap,.sc")).filter(x=>x.querySelector("table"));
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(update);};
- function update(){frame=0;if(hub.hidden||hub.inert){dock.hidden=true;hub.classList.remove("cln-dock-active-v74");target=null;return;}
-  let candidates=[];for(const w of boxes()){const table=w.querySelector("table");const tall=!!table&&table.rows.length>18;w.classList.toggle("cln-scroll-long-v74",tall);const b=w.getBoundingClientRect();if(w.scrollWidth-w.clientWidth>3&&b.width>40&&b.bottom>85&&b.top<innerHeight-55&&w.clientHeight>0)candidates.push({w,b,area:Math.min(b.bottom,innerHeight-55)-Math.max(b.top,85)});}
+ function update(){frame=0;const dialogs=Array.from(detail.querySelectorAll("dialog.cln-operation-dialog-v83[open]"));const top=dialogs[dialogs.length-1]||null;const dockParent=top||document.body;if(dock.parentNode!==dockParent)dockParent.append(dock);if(hub.hidden||hub.inert){dock.hidden=true;hub.classList.remove("cln-dock-active-v74");target=null;return;}
+  let candidates=[];for(const w of boxes()){if(top&&!top.contains(w))continue;const table=w.querySelector("table");const tall=!!table&&table.rows.length>18;w.classList.toggle("cln-scroll-long-v74",tall);const b=w.getBoundingClientRect();if(w.scrollWidth-w.clientWidth>3&&b.width>40&&b.bottom>85&&b.top<innerHeight-55&&w.clientHeight>0)candidates.push({w,b,area:Math.min(b.bottom,innerHeight-55)-Math.max(b.top,85)});}
   const hit=candidates.find(x=>x.w===preferred)||candidates.sort((a,b)=>b.area-a.area)[0];target=hit?.w||null;
   if(!target){dock.hidden=true;hub.classList.remove("cln-dock-active-v74");return;}
   const l=Math.max(8,hit.b.left),r=Math.min(innerWidth-8,hit.b.right);dock.style.left=l+"px";dock.style.width=Math.max(80,r-l)+"px";range.max=String(Math.max(0,target.scrollWidth-target.clientWidth));range.value=String(target.scrollLeft);left.disabled=target.scrollLeft<2;right.disabled=target.scrollLeft>=Number(range.max)-2;dock.hidden=false;hub.classList.add("cln-dock-active-v74");}
@@ -5119,4 +5181,20 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
 #clnHubDetail .cln-role-editor-v81{border:1px solid var(--bd);border-radius:12px;padding:14px;margin:12px 0}
 #clnHubDetail .cln-role-editor-v81[hidden]{display:none!important}
 @media(max-width:600px){#clnHubDetail .cln-combo-line-v81{grid-template-columns:1fr 1fr}#clnHubDetail .cln-combo-subtotal-v81{grid-column:1/-1}}}</style>
+<style id="cln-v83-ui">
+@media screen{
+#clnHubDetail dialog.cln-operation-dialog-v83{position:fixed;inset:0;margin:auto;padding:0;width:min(96vw,1100px);max-width:none;max-height:92dvh;height:min(92dvh,950px);box-sizing:border-box;border:1px solid var(--bd);border-radius:18px;background:var(--solid,var(--card));color:var(--tx);box-shadow:0 22px 90px #0007;overflow:hidden}
+#clnHubDetail dialog.cln-operation-dialog-v83[open]{display:flex;flex-direction:column}
+#clnHubDetail dialog.cln-operation-dialog-v83::backdrop{background:rgba(0,0,0,.55)}
+#clnHubDetail .cln-dialog-head-v83{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--bd);background:var(--solid,var(--card))}
+#clnHubDetail .cln-dialog-head-v83 h3{font-size:19px;margin:0;overflow-wrap:anywhere}
+#clnHubDetail .cln-dialog-head-v83 button{min-width:82px;min-height:42px}
+#clnHubDetail .cln-dialog-status-v83{flex:none;margin:0;padding:8px 20px;color:var(--mut);font-size:13px;border-bottom:1px solid var(--bd);max-height:5em;overflow:auto}
+#clnHubDetail .cln-dialog-status-v83:empty{display:none!important}
+#clnHubDetail .cln-dialog-body-v83{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:16px 20px 80px;box-sizing:border-box}
+#clnHubDetail .cln-dialog-body-v83>.cln-subpanel-title,#clnHubDetail .cln-dialog-body-v83>.cln-subpanel>.cln-subpanel-title{display:none}
+html:has(dialog.cln-operation-dialog-v83[open]){overflow:hidden}
+@media(max-width:600px){#clnHubDetail dialog.cln-operation-dialog-v83{width:100%;height:100dvh;max-height:100dvh;border-radius:0;border:0}#clnHubDetail .cln-dialog-head-v83{padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top))}#clnHubDetail .cln-dialog-body-v83{padding:12px 14px 76px}#clnHubDetail .cln-dialog-status-v83{padding:8px 14px}}
+}
+</style>
 </body></html>
