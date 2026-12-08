@@ -3720,18 +3720,57 @@ async function openIndependentModule(id){
    addEdit("plan","Plan",[["normal","Normal"],["3_pagos","3 pagos"],["6_pagos","6 pagos"]]);addEdit("dia_cobro","Día de cobro",null,100);addEdit("observaciones","Observaciones",null,1000);
    const reasonLabel=document.createElement("label");reasonLabel.textContent="Motivo del cambio";const editReason=document.createElement("input");editReason.required=true;editReason.minLength=3;editReason.maxLength=300;reasonLabel.append(editReason);editForm.append(reasonLabel);
    const saveEdit=document.createElement("button");saveEdit.type="submit";saveEdit.className="g2";saveEdit.textContent="Guardar cambios";editForm.append(saveEdit);
-   const editNote=document.createElement("p");editNote.textContent="Nombre, DUI y teléfono actualizan la ficha común del cliente. Dirección, ruta y plan corresponden al contrato seleccionado. Precio, artículos, prima, vendedor y fecha de venta requieren ajustes financieros separados.";
+   const editNote=document.createElement("p");editNote.textContent="Busca el contrato para corregir sus datos o cambiar vendedor y supervisor. Precio, artículos y prima de contratos guardados requieren conciliación.";
+   const rolePanel=document.createElement("section");rolePanel.className="cln-adm-detail cln-role-editor-v81";rolePanel.hidden=true;
+   const roleLoad=document.createElement("button");roleLoad.type="button";roleLoad.className="g2";roleLoad.textContent="Corregir vendedor y supervisor";
+   const roleStatus=document.createElement("p");roleStatus.setAttribute("role","status");const roleHost=document.createElement("div");rolePanel.append(roleLoad,roleStatus,roleHost);
+   let roleBusy=false,rolePending=null,roleRevision=0;
+   const roleMoney=v=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(v)||0);
+   roleLoad.onclick=async()=>{
+    if(!editing||roleBusy||editPending||rolePending||token!==nexusViewEpoch||moduleHub.hidden)return;
+    const n=editEpoch,rr=++roleRevision,id=editing.id;roleBusy=true;roleLoad.disabled=true;roleHost.replaceChildren();roleStatus.textContent="Consultando vendedor y supervisión…";
+    try{
+     const {data:z,error}=await SB.rpc("cln_consultar_roles_contrato_v81",{p_id:id});
+     if(n!==editEpoch||rr!==roleRevision||token!==nexusViewEpoch||moduleHub.hidden)return;
+     if(error||!z?.datos||!z.revision)throw Error(error?.message||"Consulta no disponible");
+     const d=z.datos;roleStatus.textContent=z.editable?"Venta: "+roleMoney(d.total)+" · Comisión actual del vendedor: "+roleMoney(d.comision_vendedor)+" · Supervisión actual: "+roleMoney(d.comision_supervisor):z.motivo||"Requiere conciliación";
+     const form=document.createElement("form");form.className="cln-adm-filters";
+     const label=(name,control)=>{const l=document.createElement("label");l.textContent=name;l.append(control);form.append(l);};
+     const seller=document.createElement("select");seller.required=true;
+     for(const x of z.vendedores||[]){const o=document.createElement("option");o.value=x.id;o.textContent=x.nombre;seller.append(o);}
+     if(![...seller.options].some(o=>o.value===d.vendedor_id)){const o=document.createElement("option");o.value=d.vendedor_id;o.textContent=d.vendedor+" (actual)";seller.append(o);}
+     seller.value=d.vendedor_id;label("Vendedor real de la venta",seller);
+     const supervisor=document.createElement("select");for(const [v,t] of [["0","Sin supervisor"],["1","Mauricio Solórzano"]]){const o=document.createElement("option");o.value=v;o.textContent=t;supervisor.append(o);}supervisor.value=d.supervisor?"1":"0";label("Supervisor",supervisor);
+     const reason=document.createElement("input");reason.required=true;reason.minLength=3;reason.maxLength=300;reason.placeholder="Ej. Vendedor registrado por error";label("Motivo de corrección",reason);
+     const preview=document.createElement("p"),save=document.createElement("button");save.type="submit";save.className="g2";save.textContent="Guardar vendedor y supervisor";
+     const updatePreview=()=>{preview.textContent="Vendedor: "+(seller.selectedOptions[0]?.textContent||"—")+" · Supervisor: "+(supervisor.value==="1"?"Mauricio · "+roleMoney(Math.round(Number(d.total))/100):"Sin supervisor")+". Se recalcula el bono por número de venta.";};
+     seller.onchange=supervisor.onchange=updatePreview;updatePreview();form.append(preview,save);roleHost.append(form);
+     for(const x of [seller,supervisor,reason,save])x.disabled=!z.editable;if(d.supervisor)supervisor.disabled=true;
+     form.onsubmit=async e=>{
+      e.preventDefault();if(roleBusy||editPending||n!==editEpoch||rr!==roleRevision||token!==nexusViewEpoch)return;
+      if(!rolePending){if(!form.checkValidity())return;if(seller.value===d.vendedor_id&&(supervisor.value==="1")===d.supervisor){roleStatus.textContent="No hay cambios.";return;}
+       if(!confirm("¿Guardar la corrección? Se actualizarán las planillas sin crear otra venta ni modificar las existencias."))return;
+       rolePending={p_id:id,p_esperado:z.revision,p_vendedor:seller.value,p_supervisor:supervisor.value==="1",p_motivo:reason.value.trim(),p_op:crypto.randomUUID()};}
+      roleBusy=true;roleLoad.disabled=save.disabled=true;for(const x of [seller,supervisor,reason])x.disabled=true;roleStatus.textContent="Guardando corrección…";
+      try{const {data:x,error}=await SB.rpc("cln_corregir_roles_contrato_v81",rolePending);if(n!==editEpoch||rr!==roleRevision||token!==nexusViewEpoch)return;if(error){if(/^(P0001|42501|55P03|22\d{3}|23\d{3})$/.test(String(error.code||"")))rolePending=null;throw Error(error.message||"Corrección rechazada");}if(x?.guardado!==true)throw Error("Resultado no confirmado");
+       rolePending=null;roleHost.replaceChildren();roleStatus.textContent="Guardado. Vendedor: "+x.datos.vendedor+" · Comisión: "+roleMoney(x.datos.comision_vendedor)+" · Supervisión: "+roleMoney(x.datos.comision_supervisor)+".";
+      }catch(e){if(n===editEpoch&&rr===roleRevision){roleStatus.textContent=(rolePending?"No confirmado: ":"No guardado: ")+String(e.message||e);save.textContent=rolePending?"Reintentar corrección":"Guardar vendedor y supervisor";save.disabled=false;if(!rolePending){seller.disabled=reason.disabled=false;supervisor.disabled=!!d.supervisor;}}}
+      finally{roleBusy=false;if(n===editEpoch&&rr===roleRevision)roleLoad.disabled=!!rolePending;}
+     };
+    }catch(e){if(n===editEpoch&&rr===roleRevision)roleStatus.textContent=String(e.message||e);}
+    finally{roleBusy=false;if(n===editEpoch&&rr===roleRevision)roleLoad.disabled=!!rolePending;}
+   };
    const picker=makeContractLookup("editar",async row=>{
-    const n=++editEpoch;editing=null;editPending=null;editForm.hidden=true;if(!row)return;
+    const n=++editEpoch;editing=null;editPending=null;editForm.hidden=true;roleRevision++;rolePending=null;roleHost.replaceChildren();roleStatus.textContent="";rolePanel.hidden=true;roleLoad.disabled=false;if(!row)return;
     editStatus.textContent="Consultando contrato…";
     try{const {data,error}=await SB.rpc("cln_editar_contrato_v53",{p_id:row.id});if(n!==editEpoch||token!==nexusViewEpoch||moduleHub.hidden)return;if(error||!data?.datos||!data.revision)throw Error(error?.message||"Consulta inválida");editing={id:row.id,...data};
      for(const [k,ctrl] of Object.entries(editFields)){const val=String(data.datos[k]??"");if(ctrl.tagName==="SELECT"&&![...ctrl.options].some(x=>x.value===val)){const o=document.createElement("option");o.value=val;o.textContent=val;ctrl.append(o);}ctrl.value=val;ctrl.disabled=false;}
-     editReason.value="";editReason.disabled=false;saveEdit.disabled=false;editForm.hidden=false;editStatus.textContent="Contrato listo para editar.";
+     editReason.value="";editReason.disabled=false;saveEdit.disabled=false;editForm.hidden=false;rolePanel.hidden=false;editStatus.textContent="Contrato listo para editar.";
     }catch(e){if(n===editEpoch)editStatus.textContent="No se pudo consultar: "+String(e.message||e);}
    });
-   editor.append(editNote,picker.element,editStatus,editForm);
+   editor.append(editNote,picker.element,editStatus,rolePanel,editForm);
    editForm.onsubmit=async ev=>{
-    ev.preventDefault();if(!editing||saveEdit.disabled||token!==nexusViewEpoch||moduleHub.hidden)return;
+    ev.preventDefault();if(!editing||saveEdit.disabled||roleBusy||rolePending||token!==nexusViewEpoch||moduleHub.hidden)return;
     if(!editPending){const changes={};for(const [k,ctrl] of Object.entries(editFields)){if(ctrl.value.trim()!==String(editing.datos[k]??"").trim())changes[k]=ctrl.value.trim();}if(!Object.keys(changes).length){editStatus.textContent="No hay cambios.";return;}
     if(editReason.value.trim().length<3||!confirm("¿Guardar cambios en el contrato? Los datos del cliente se reflejarán en sus otras tarjetas."))return;
     editPending={p_id:editing.id,p_esperado:editing.revision,p_cambios:changes,p_motivo:editReason.value.trim(),p_op:crypto.randomUUID()};}
@@ -4042,7 +4081,7 @@ async function openIndependentModule(id){
    const frequency=choose("Frecuencia",[["semanal","Semanal"],["quincenal","Quincenal"],["mensual","Mensual"]]);
    const plan=choose("Plan",[["normal","Normal"],["3_pagos","3 pagos"],["6_pagos","6 pagos"]]);
    const installment=field("Cuota","number");installment.min="0";installment.step="0.01";
-   const initialBalance=field("Saldo inicial","number");initialBalance.min="0";initialBalance.step="0.01";
+   const initialBalance=field("Saldo inicial calculado","number");initialBalance.min="0";initialBalance.step="0.01";initialBalance.readOnly=true;
    const planDate=field("Fecha inicial del plan","date");
    const route=choose("Ruta",[]);clnFillActiveRoutesV42(route);route.required=modality.value==="credito";modality.addEventListener("change",()=>{route.required=modality.value==="credito";});
    const collectionDay=field("Día de cobro");
@@ -4052,10 +4091,18 @@ async function openIndependentModule(id){
    const depositReceived=document.createElement("label");
    const depositCheckbox=document.createElement("input");depositCheckbox.type="checkbox";depositReceived.append(depositCheckbox,document.createTextNode(" Prima recibida"));draftForm.append(depositReceived);
    const detailsTitle=document.createElement("h5");detailsTitle.textContent="Artículos del contrato";draftForm.append(detailsTitle);
-   const details=document.createElement("div");draftForm.append(details);
+   const details=document.createElement("div");details.className="cln-combo-lines-v81";draftForm.append(details);
+   const detailsSummary=document.createElement("section");detailsSummary.className="cln-combo-summary-v81";detailsSummary.setAttribute("aria-live","polite");
+   const summaryText=(label)=>{const box=document.createElement("div"),title=document.createElement("span"),val=document.createElement("strong");title.textContent=label;box.append(title,val);detailsSummary.append(box);return val;};
+   const sumUnits=summaryText("Artículos"),sumTotal=summaryText("Monto total"),sumPrima=summaryText("Prima"),sumBalance=summaryText("Saldo del cliente"),sumCommission=summaryText("Comisión estimada");
    const contractLines=[];const dueNote=document.createElement("small");dueNote.className="cln-field-helper";draftForm.insertBefore(dueNote,depositReceived);const commissionNote=document.createElement("small");commissionNote.className="cln-field-helper";draftForm.insertBefore(commissionNote,depositReceived);
    const recalcContractCommission=()=>{let total=0,previous=0,bonus=0;const validLines=contractLines.filter(line=>line.item.value&&Number.isInteger(Number(line.qty.value))&&Number(line.qty.value)>0&&line.price.value!==""&&Number.isFinite(Number(line.price.value))&&Number(line.price.value)>=0);const units=validLines.reduce((sum,line)=>sum+Number(line.qty.value),0);const onlyDeposit=units===1&&Number(deposit.value)>=40;
     for(const line of contractLines){const price=Number(line.price.value),qty=Number(line.qty.value);if(validLines.includes(line)){total+=Math.round(price*100)*qty;bonus+=clnBatteryBonusCents(inventory.find(x=>String(x.id)===line.item.value)?.nombre,qty);}const netBase=date.value>='2026-12-01'?Math.max(0,total-Math.round((Number(deposit.value)||0)*100)):total;const next=onlyDeposit?0:Math.round(netBase*9/100)+bonus;line.lineCommission.value=((next-previous)/100).toFixed(2);previous=next;}commission.value=(previous/100).toFixed(2);
+    const prima=Math.round((Number(deposit.value)||0)*100);const amount=(cents)=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(cents/100);
+    sumUnits.textContent=String(units);sumTotal.textContent=amount(total);sumPrima.textContent=amount(prima);sumBalance.textContent=amount(total-prima);sumCommission.textContent=amount(previous);
+    initialBalance.value=modality.value==="credito"&&validLines.length===contractLines.length&&total>=prima?((total-prima)/100).toFixed(2):"";
+    contractLines.forEach((line,i)=>{line.title.textContent="Artículo "+(i+1);line.subtotal.textContent=validLines.includes(line)?amount(Math.round(Number(line.price.value)*100)*Number(line.qty.value)):"—";line.remove.disabled=contractLines.length<=1;line.showStock();});
+    addDetail.textContent=contractLines.length===1?"+ Agregar segundo artículo":"+ Agregar otro artículo";addDetail.disabled=contractLines.length>=100;
     const due=modality.value==="credito"&&validLines.length?clnDueV52(date.value,total/100,Number(deposit.value)):"";dueNote.textContent=due?"Vencimiento calculado: "+due:"Vencimiento: completa fecha, artículos y prima.";
     commissionNote.textContent=onlyDeposit?"Solo prima":date.value>="2026-12-01"?"9 % sobre venta menos prima + bonos":"Regla anterior: 9 % sobre venta + bonos";if(supervisor.value)commissionNote.textContent+=" · Supervisor: $"+(Math.round(total/100)/100).toFixed(2);
    };
@@ -4066,23 +4113,25 @@ async function openIndependentModule(id){
    if(stockResult.error)throw Error(stockResult.error.message||"No se pudieron consultar existencias");
    const stockByItem=new Map((stockResult.data||[]).map(row=>[String(row.item_id),Number(row.existencias)]));
    if(token!==nexusViewEpoch||moduleHub.hidden)return;
-   const addDetail=document.createElement("button");addDetail.type="button";addDetail.className="g2";addDetail.textContent="Agregar artículo";
+   const addDetail=document.createElement("button");addDetail.type="button";addDetail.className="g2 cln-combo-add-v81";addDetail.textContent="+ Agregar segundo artículo";
    const newDetail=()=>{
     if(contractLines.length>=100)return;
-    const wrap=document.createElement("div"),item=document.createElement("select");item.required=true;item.setAttribute("aria-label","Artículo de contrato");
+    const wrap=document.createElement("div"),item=document.createElement("select");wrap.className="cln-combo-line-v81";item.required=true;item.setAttribute("aria-label","Artículo de contrato");
+    const title=document.createElement("strong");title.className="cln-combo-title-v81";title.textContent="Artículo "+(contractLines.length+1);
     fillSelect(item,inventory,"Seleccionar artículo");
-    const qty=document.createElement("input");qty.type="number";qty.required=true;qty.min="1";qty.step="1";qty.placeholder="Cantidad";
-    const price=document.createElement("input");price.type="number";price.required=true;price.min="0";price.step="0.01";price.placeholder="Precio a crédito";
+    const qty=document.createElement("input");qty.type="number";qty.required=true;qty.min="1";qty.step="1";qty.placeholder="Cantidad";qty.value="1";qty.setAttribute("aria-label","Cantidad de este artículo");
+    const price=document.createElement("input");price.type="number";price.required=true;price.min="0";price.step="0.01";price.placeholder="Precio por unidad";price.setAttribute("aria-label","Precio por unidad de este artículo");
     const lineCommission=document.createElement("input");lineCommission.type="number";lineCommission.required=true;lineCommission.min="0";lineCommission.step="0.01";lineCommission.value="0";lineCommission.placeholder="Comisión por línea (incluye bono)";lineCommission.readOnly=true;
     const remove=document.createElement("button");remove.type="button";remove.className="g2";remove.textContent="Quitar";
-    const availability=document.createElement("small");availability.className="cln-field-helper";availability.textContent="Selecciona un artículo para consultar existencias.";
-    const showStock=()=>{const n=stockByItem.get(item.value);availability.textContent=item.value?(n==null?"Existencia sin registrar":n>0?"En existencia: "+n:"Sin existencia: 0"):"Selecciona un artículo para consultar existencias.";};
-    const line={wrap,item,qty,price,lineCommission,showStock};contractLines.push(line);
+    const availability=document.createElement("small");availability.className="cln-field-helper";availability.textContent="Selecciona un artículo";
+    const subtotalLabel=document.createElement("span"),subtotal=document.createElement("strong");subtotalLabel.className="cln-combo-subtotal-v81";subtotalLabel.append(document.createTextNode("Subtotal: "),subtotal);
+    const showStock=()=>{const n=stockByItem.get(item.value);const requested=contractLines.filter(x=>x.item.value===item.value).reduce((a,x)=>a+(Number(x.qty.value)||0),0);availability.textContent=item.value?(n==null?"Existencia sin registrar":"Existencia: "+n+(requested>n?" · Solicitadas: "+requested+" (insuficiente)":"")):"Selecciona un artículo";availability.dataset.stockWarning=item.value&&n!=null&&requested>n?"1":"0";};
+    const line={wrap,item,qty,price,lineCommission,showStock,title,subtotal,remove};contractLines.push(line);
     remove.onclick=()=>{if(contractLines.length<=1)return;contractLines.splice(contractLines.indexOf(line),1);wrap.remove();recalcContractCommission()};
-    qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);item.addEventListener("change",showStock);wrap.append(item,availability,qty,price,lineCommission,remove);details.append(wrap);recalcContractCommission();
+    qty.addEventListener("input",recalcContractCommission);price.addEventListener("input",recalcContractCommission);item.addEventListener("change",recalcContractCommission);item.addEventListener("change",showStock);lineCommission.hidden=true;wrap.append(title,item,availability,qty,price,lineCommission,subtotalLabel,remove);details.append(wrap);recalcContractCommission();
     if(clnHubDetail.contains(wrap))clnEnhanceArticleSearch(wrap);
    };
-   addDetail.onclick=newDetail;newDetail();draftForm.append(addDetail);
+   addDetail.onclick=()=>{newDetail();captureDraft();const last=contractLines[contractLines.length-1];last.wrap.querySelector(".cln-article-search")?.focus();};newDetail();draftForm.append(addDetail,detailsSummary);
    const draftNotes=document.createElement("textarea");draftNotes.placeholder="Observaciones";draftNotes.setAttribute("aria-label","Observaciones de contrato");draftForm.append(draftNotes);
    const draftButton=document.createElement("button");draftButton.type="submit";draftButton.className="g2";draftButton.textContent=pendingDeliveryMode?"Registrar entrega pendiente":"Registrar contrato";draftForm.append(draftButton);
    const saveNotice=document.createElement("p");saveNotice.setAttribute("role","alert");saveNotice.className="cln-save-notice-v48";draftForm.append(saveNotice);
@@ -5053,4 +5102,21 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
 })();
 </script>
 <style id="cln-v80-ui">@media screen{#clnModuleHub .cln-manual-return-v80{grid-column:1/-1;flex-basis:100%;width:100%;min-width:0}#clnModuleHub .cln-manual-line-v80{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;border:1px solid var(--bd);border-radius:10px;padding:12px;margin:8px 0}#clnModuleHub .cln-manual-line-v80 label:first-child{flex:1 1 240px}#clnModuleHub .cln-manual-options-v80{display:grid;gap:4px;max-height:220px;overflow:auto;flex-basis:100%;order:5}#clnModuleHub .cln-manual-options-v80:empty{display:none}#clnModuleHub .cln-manual-options-v80 button{text-align:left}#clnModuleHub .cln-manual-line-v80 strong{font-size:14px;flex-basis:100%;order:6}#clnModuleHub .cln-manual-line-v80 strong:empty{display:none}}</style>
+<style id="cln-v81-ui">@media screen{
+#clnHubDetail .cln-combo-lines-v81{width:100%;flex:1 0 100%;display:grid!important;gap:12px}
+#clnHubDetail .cln-combo-line-v81{display:grid!important;grid-template-columns:minmax(0,2fr) minmax(90px,1fr) minmax(110px,1fr);gap:9px;align-items:center;border:1px solid var(--bd);border-radius:12px;padding:12px;width:100%;box-sizing:border-box}
+#clnHubDetail .cln-combo-title-v81{grid-column:1/-1;font-size:16px}
+#clnHubDetail .cln-combo-line-v81 .cln-article-picker{grid-column:1/-1}
+#clnHubDetail .cln-combo-line-v81 .cln-field-helper{grid-column:1/-1;font-size:14px}
+#clnHubDetail .cln-combo-line-v81 [data-stock-warning="1"]{font-weight:650;color:#bd5d20}
+#clnHubDetail .cln-combo-line-v81 input[hidden]{display:none!important}
+#clnHubDetail .cln-combo-subtotal-v81{font-size:15px}
+#clnHubDetail .cln-combo-add-v81{border:1px solid var(--ac)!important;color:var(--ac)!important;font-weight:750;padding:12px 18px;flex:1 0 100%}
+#clnHubDetail .cln-combo-summary-v81{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));width:100%;flex:1 0 100%;gap:10px;padding:13px;border:1px solid var(--bd);border-radius:12px;box-sizing:border-box}
+#clnHubDetail .cln-combo-summary-v81 div{display:grid;gap:5px}
+#clnHubDetail .cln-combo-summary-v81 span{font-size:13px;color:var(--mut)}
+#clnHubDetail .cln-combo-summary-v81 strong{font-size:19px}
+#clnHubDetail .cln-role-editor-v81{border:1px solid var(--bd);border-radius:12px;padding:14px;margin:12px 0}
+#clnHubDetail .cln-role-editor-v81[hidden]{display:none!important}
+@media(max-width:600px){#clnHubDetail .cln-combo-line-v81{grid-template-columns:1fr 1fr}#clnHubDetail .cln-combo-subtotal-v81{grid-column:1/-1}}}</style>
 </body></html>
