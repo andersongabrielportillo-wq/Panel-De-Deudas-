@@ -3720,16 +3720,50 @@ async function openIndependentModule(id){
    addEdit("plan","Plan",[["normal","Normal"],["3_pagos","3 pagos"],["6_pagos","6 pagos"]]);addEdit("dia_cobro","Día de cobro",null,100);addEdit("observaciones","Observaciones",null,1000);
    const reasonLabel=document.createElement("label");reasonLabel.textContent="Motivo del cambio";const editReason=document.createElement("input");editReason.required=true;editReason.minLength=3;editReason.maxLength=300;reasonLabel.append(editReason);editForm.append(reasonLabel);
    const saveEdit=document.createElement("button");saveEdit.type="submit";saveEdit.className="g2";saveEdit.textContent="Guardar cambios";editForm.append(saveEdit);
-   const editNote=document.createElement("p");editNote.textContent="Nombre, DUI y teléfono actualizan la ficha común del cliente. Dirección, ruta y plan corresponden al contrato seleccionado. Precio, artículos, prima, vendedor y fecha de venta requieren ajustes financieros separados.";
+   const editNote=document.createElement("p");editNote.textContent="Edita los datos del contrato o corrige el vendedor y supervisor por separado.";
+   const rolesPanel=document.createElement("section");rolesPanel.className="cln-adm-detail cln-roles-v81";rolesPanel.hidden=true;
+   const rolesTitle=document.createElement("h4");rolesTitle.textContent="Corregir vendedor y supervisor";
+   const rolesSummary=document.createElement("p"),rolesStatus=document.createElement("p");rolesStatus.setAttribute("role","status");
+   const rolesForm=document.createElement("form");rolesForm.className="cln-adm-filters";rolesForm.hidden=true;
+   const roleLabel=(title,ctrl)=>{const l=document.createElement("label");l.textContent=title;l.append(ctrl);rolesForm.append(l);return ctrl;};
+   const roleSeller=roleLabel("Vendedor correcto",document.createElement("select"));roleSeller.required=true;
+   const roleSuper=roleLabel("Supervisor",document.createElement("select"));for(const [value,name] of [["false","Sin supervisor"],["true","Mauricio Solórzano"]]){const o=document.createElement("option");o.value=value;o.textContent=name;roleSuper.append(o);}
+   const roleReason=roleLabel("Motivo de corrección",document.createElement("input"));roleReason.required=true;roleReason.minLength=3;roleReason.maxLength=300;
+   const roleSave=document.createElement("button");roleSave.type="submit";roleSave.className="g2";roleSave.textContent="Guardar vendedor y supervisor";rolesForm.append(roleSave);
+   rolesPanel.append(rolesTitle,rolesSummary,rolesForm,rolesStatus);
+   let roleData=null,rolePending=null,roleBusy=false;
+   const fmtRoles=n=>new Intl.NumberFormat("es-SV",{style:"currency",currency:"USD"}).format(Number(n)||0);
+   function paintRoles(data){
+    roleData=data;const x=data.datos;roleSeller.replaceChildren();
+    const blank=document.createElement("option");blank.value="";blank.textContent="Seleccionar vendedor";roleSeller.append(blank);
+    for(const w of data.vendedores||[]){const o=document.createElement("option");o.value=w.id;o.textContent=w.nombre;roleSeller.append(o);}
+    roleSeller.value=x.vendedor_id;roleSuper.value=String(x.supervisado);roleSuper.disabled=!!x.supervisado;roleSeller.disabled=false;roleReason.disabled=false;roleReason.value="";
+    rolesSummary.textContent=x.articulo+" · Venta "+fmtRoles(x.total)+" · Vendedor: "+x.vendedor+" ("+fmtRoles(x.comision_vendedor)+") · Supervisión: "+fmtRoles(x.comision_supervisor);
+    rolesForm.hidden=x.comision_estado!=="pendiente";rolesStatus.textContent=rolesForm.hidden?"Comisión ya liquidada: requiere conciliación.":"";
+   }
+   async function loadRoles(row,n){rolesPanel.hidden=false;rolesForm.hidden=true;rolesSummary.textContent="";rolesStatus.textContent="Consultando comisiones…";roleData=null;rolePending=null;
+    try{const {data,error}=await SB.rpc("cln_roles_contrato_v81",{p_id:row.id});if(n!==editEpoch||token!==nexusViewEpoch||moduleHub.hidden)return;if(error||!data?.datos||!data.revision)throw Error(error?.message||"Consulta inválida");paintRoles(data);roleData.id=row.id;}
+    catch(e){if(n===editEpoch)rolesStatus.textContent="Corrección de comisiones: "+String(e.message||e);}
+   }
+   rolesForm.onsubmit=async ev=>{ev.preventDefault();if(!roleData||roleBusy||token!==nexusViewEpoch||moduleHub.hidden)return;
+    if(!rolePending){if(!rolesForm.checkValidity())return;if(roleSeller.value===roleData.datos.vendedor_id&&roleSuper.value===String(roleData.datos.supervisado)){rolesStatus.textContent="No hay cambios.";return;}
+     const name=roleSeller.selectedOptions[0]?.textContent||"";
+     if(!confirm("¿Asignar esta venta a "+name+(roleSuper.value==="true"?" con Mauricio como supervisor":"")+"? No se modificará inventario ni saldo."))return;
+     rolePending={p_id:roleData.id,p_revision:roleData.revision,p_vendedor:roleSeller.value,p_supervisado:roleSuper.value==="true",p_motivo:roleReason.value.trim(),p_op:crypto.randomUUID()};}
+    const n=editEpoch,pid=roleData.id;roleBusy=true;roleSave.disabled=true;roleSeller.disabled=roleSuper.disabled=roleReason.disabled=true;rolesStatus.textContent="Guardando corrección…";
+    try{const {data,error}=await SB.rpc("cln_roles_contrato_v81",rolePending);if(n!==editEpoch||token!==nexusViewEpoch||moduleHub.hidden)return;if(error||data?.guardado!==true)throw Error(error?.message||"No confirmado");rolePending=null;paintRoles(data);roleData.id=pid;rolesStatus.textContent="Vendedor y supervisión actualizados. Consulta las planillas.";}
+    catch(e){if(n===editEpoch){rolesStatus.textContent=String(e.message||e)+" · Vuelve a consultar si necesitas cambiar los datos.";roleSave.textContent="Reintentar corrección";}}
+    finally{roleBusy=false;if(n===editEpoch){roleSave.disabled=false;if(!rolePending){roleSeller.disabled=roleReason.disabled=false;roleSuper.disabled=!!roleData?.datos?.supervisado;roleSave.textContent="Guardar vendedor y supervisor";}}}
+   };
    const picker=makeContractLookup("editar",async row=>{
-    const n=++editEpoch;editing=null;editPending=null;editForm.hidden=true;if(!row)return;
+    if(roleBusy){editStatus.textContent="Hay una corrección en curso; comprueba su resultado antes de cambiar de contrato.";return;}const n=++editEpoch;editing=null;editPending=null;editForm.hidden=true;rolesPanel.hidden=true;roleData=null;rolePending=null;roleSave.disabled=false;roleSave.textContent="Guardar vendedor y supervisor";if(!row)return;void loadRoles(row,n);
     editStatus.textContent="Consultando contrato…";
     try{const {data,error}=await SB.rpc("cln_editar_contrato_v53",{p_id:row.id});if(n!==editEpoch||token!==nexusViewEpoch||moduleHub.hidden)return;if(error||!data?.datos||!data.revision)throw Error(error?.message||"Consulta inválida");editing={id:row.id,...data};
      for(const [k,ctrl] of Object.entries(editFields)){const val=String(data.datos[k]??"");if(ctrl.tagName==="SELECT"&&![...ctrl.options].some(x=>x.value===val)){const o=document.createElement("option");o.value=val;o.textContent=val;ctrl.append(o);}ctrl.value=val;ctrl.disabled=false;}
      editReason.value="";editReason.disabled=false;saveEdit.disabled=false;editForm.hidden=false;editStatus.textContent="Contrato listo para editar.";
     }catch(e){if(n===editEpoch)editStatus.textContent="No se pudo consultar: "+String(e.message||e);}
    });
-   editor.append(editNote,picker.element,editStatus,editForm);
+   editor.append(editNote,picker.element,rolesPanel,editStatus,editForm);
    editForm.onsubmit=async ev=>{
     ev.preventDefault();if(!editing||saveEdit.disabled||token!==nexusViewEpoch||moduleHub.hidden)return;
     if(!editPending){const changes={};for(const [k,ctrl] of Object.entries(editFields)){if(ctrl.value.trim()!==String(editing.datos[k]??"").trim())changes[k]=ctrl.value.trim();}if(!Object.keys(changes).length){editStatus.textContent="No hay cambios.";return;}
