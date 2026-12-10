@@ -3247,7 +3247,9 @@ async function openIndependentModule(id){
       const card=document.createElement("article");card.className="cln-item-card";
       const name=document.createElement("strong");name.textContent=item.nombre;
       const numbers=document.createElement("small");
-      numbers.textContent=generalLabel(item);
+      const allUnits=["oficina","bodega","garantia","taller","segunda_mano","no_disponible","por_verificar","depositados"].reduce((sum,key)=>sum+(Number(item[key])||0),0);
+      const unitCost=item.costo_unitario===""?null:Number(item.costo_unitario);
+      numbers.textContent=generalLabel(item)+" · Total físico: "+allUnits+" · Costo: "+(unitCost===null?"Pendiente":"$"+unitCost.toFixed(2));
       card.append(name,numbers);
       if(id==="clnHubInventory"){
        const editButton=document.createElement("button");editButton.type="button";
@@ -3283,29 +3285,38 @@ async function openIndependentModule(id){
       const heading=document.createElement("h1");heading.textContent="INVENTARIO GENERAL";
       const company=document.createElement("p");company.className="cln-print-company";
       company.textContent="COMERCIAL LÓPEZ · CL Nexus";
+      report.classList.add("cln-print-inventory");
+      report.style.page="clnInventory";
+      const printRows=rows.filter(article=>article.fecha_corte_inventario==="2026-10-20");
       const date=document.createElement("p");date.className="cln-print-meta";
-      date.textContent="Generado: "+new Date().toLocaleString("es-SV",{dateStyle:"medium",timeStyle:"short"})+" · Artículos: "+rows.length;
+      date.textContent="Corte físico: 20/10/2026 · Artículos: "+printRows.length;
       const note=document.createElement("p");note.className="cln-print-note";
-      note.textContent="Existencias disponibles para venta. No incluye garantías ni mercadería en reparación.";
+      note.textContent="Bodega/Local se presenta como conteo consolidado del Excel. Garantía, segunda mano, dañados/reparación y unidades por verificar se muestran aparte. Los costos pendientes no se suman al valor total.";
       const table=document.createElement("table");table.className="cln-print-table";
       const thead=document.createElement("thead"),headRow=document.createElement("tr");
-      for(const caption of ["N.º","Artículo","Existencias disponibles"]){
+      for(const caption of ["N.º","Artículo","Bodega/Local","Garantía/Rep.","Segunda mano","No disponible","Por verificar","Depositados","Total unidades","Costo unitario","Valor total"]){
        const cell=document.createElement("th");cell.textContent=caption;headRow.append(cell);
       }
       thead.append(headRow);
       const tbody=document.createElement("tbody");
-      const stock=value=>String(value??"").trim()===""?"Sin registrar":String(value).trim();
-      const number=value=>{
-       const valueString=String(value??"").trim();
-       return valueString!==""&&/^[0-9]+$/.test(valueString)?Number(valueString):null;
-      };
-      rows.forEach((article,index)=>{
-       const cells=[String(index+1),String(article.nombre||""),generalKnown(article)?String(generalTotal(article)):"Sin registrar"];
+      const quantity=article=>["oficina","bodega","garantia","taller","segunda_mano","no_disponible","por_verificar","depositados"].reduce((sum,key)=>sum+(Number(article[key])||0),0);
+      const money=value=>"$"+Number(value).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+      let totalValue=0,totalUnits=0,missingCosts=0;
+      printRows.forEach((article,index)=>{
+       const units=quantity(article),cost=article.costo_unitario===""?null:Number(article.costo_unitario);
+       const value=cost===null?null:cost*units;
+       totalUnits+=units;if(value!==null)totalValue+=value;if(cost===null)missingCosts++;
+       const cells=[String(index+1),String(article.nombre||""),String((Number(article.oficina)||0)+(Number(article.bodega)||0)),String((Number(article.garantia)||0)+(Number(article.taller)||0)),String(Number(article.segunda_mano)||0),String(Number(article.no_disponible)||0),String(Number(article.por_verificar)||0),String(Number(article.depositados)||0),String(units),cost===null?"Pendiente":money(cost),value===null?"Pendiente":money(value)];
        const line=document.createElement("tr");
        for(const value of cells){const cell=document.createElement("td");cell.textContent=value;line.append(cell)}
        tbody.append(line);
       });
-      table.append(thead,tbody);report.append(company,heading,date,note,table);
+      table.append(thead,tbody);
+      const summary=document.createElement("p");summary.className="cln-print-total";
+      summary.textContent="TOTAL GENERAL DEL INVENTARIO · "+totalUnits+" unidades · "+money(totalValue);
+      const pending=document.createElement("p");pending.className="cln-print-meta";
+      pending.textContent=missingCosts+" artículos sin costo registrado; sus importes quedan pendientes y no se suman.";
+      report.append(company,heading,date,note,table,summary,pending);
       document.body.append(report);
       // Android/Chrome PWA y PC usan el diálogo nativo para imprimir o guardar PDF.
       try{window.print()}catch(error){
@@ -4917,16 +4928,17 @@ dialog::backdrop{background:rgba(4,12,26,.5);-webkit-backdrop-filter:blur(5px);b
  #clnPrintableInventory h1{font:bold 19pt/1.2 Arial,Helvetica,sans-serif;margin:0 0 8pt;color:#112747}
  #clnPrintableInventory .cln-print-meta{font-size:9pt;margin:0 0 8pt;color:#333}
  #clnPrintableInventory .cln-print-note{padding:7pt 9pt;border:1px solid #bbb;font-size:8.5pt;margin:0 0 12pt;color:#333}
- #clnPrintableInventory .cln-print-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.8pt}
+ @page clnInventory{size:landscape;margin:9mm}
+ #clnPrintableInventory.cln-print-inventory{page:clnInventory}
+ #clnPrintableInventory .cln-print-total{margin:12pt 0 4pt;padding:9pt 0;border-top:2px solid #112747;font-size:13pt;font-weight:700;text-align:right;color:#112747}
+ #clnPrintableInventory .cln-print-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:7.2pt}
  #clnPrintableInventory .cln-print-table thead{display:table-header-group}
  #clnPrintableInventory .cln-print-table tr{break-inside:avoid;page-break-inside:avoid}
  #clnPrintableInventory .cln-print-table th,#clnPrintableInventory .cln-print-table td{padding:5pt 6pt;border-bottom:1px solid #d9dee5;vertical-align:top;overflow-wrap:anywhere}
  #clnPrintableInventory .cln-print-table th{background:#eaf0f8;color:#112747;text-align:left;font-weight:700;border-bottom:2px solid #adbbcc}
- #clnPrintableInventory .cln-print-table th:nth-child(1),#clnPrintableInventory .cln-print-table td:nth-child(1){width:7%;text-align:center}
- #clnPrintableInventory .cln-print-table th:nth-child(2),#clnPrintableInventory .cln-print-table td:nth-child(2){width:45%}
- #clnPrintableInventory .cln-print-table th:nth-child(3),#clnPrintableInventory .cln-print-table td:nth-child(3){width:15%;text-align:center}
- #clnPrintableInventory .cln-print-table th:nth-child(4),#clnPrintableInventory .cln-print-table td:nth-child(4){width:15%;text-align:center}
- #clnPrintableInventory .cln-print-table th:nth-child(5),#clnPrintableInventory .cln-print-table td:nth-child(5){width:18%;text-align:center}
+ #clnPrintableInventory.cln-print-inventory .cln-print-table th:nth-child(1),#clnPrintableInventory.cln-print-inventory .cln-print-table td:nth-child(1){width:3%;text-align:center}
+ #clnPrintableInventory.cln-print-inventory .cln-print-table th:nth-child(2),#clnPrintableInventory.cln-print-inventory .cln-print-table td:nth-child(2){width:25%}
+ #clnPrintableInventory.cln-print-inventory .cln-print-table th:nth-child(n+3),#clnPrintableInventory.cln-print-inventory .cln-print-table td:nth-child(n+3){width:7.2%;text-align:right}
  #clnPrintableInventory .cln-print-table tbody tr:nth-child(even){background:#f6f8fb}
  #clnPrintableInventory.cln-print-payroll h2{font:bold 12pt/1.3 Arial,sans-serif;color:#112747;margin:14pt 0 5pt;break-after:avoid}
  #clnPrintableInventory.cln-print-payroll .cln-print-table th,#clnPrintableInventory.cln-print-payroll .cln-print-table td{width:auto!important;text-align:left!important}
