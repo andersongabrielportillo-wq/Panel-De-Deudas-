@@ -2174,6 +2174,60 @@ function clnOpenHistoricalRoutes(panel,active,initialQuery="",initialRoute=""){
  }else{addOriginal("Cliente",data.cliente||row.cliente);addOriginal("Artículo",data.articulo);addOriginal("Vendedor",data.vendedor);addOriginal("Venta original",data.valor);}
  if(Array.isArray(data.encabezados)){for(const value of data.encabezados){if(typeof value==="string"&&value.trim())addOriginal("Encabezado original del Excel",value);}}
  const originalDetails=document.createElement("details");originalDetails.className="cln-card-history-v74";const originalLabel=document.createElement("summary");originalLabel.textContent="Datos del cliente";originalDetails.append(originalLabel,original);p.after(originalDetails);
+ if(row.origen==="excel_v43"&&row.estado==="historica_activa"){
+  const action=document.createElement("details"),actionTitle=document.createElement("summary"),actionBox=document.createElement("div"),actionStatus=document.createElement("p");
+  actionTitle.textContent="Cambiar estado de esta cuenta";actionStatus.setAttribute("role","status");actionBox.className="cln-adm-detail";
+  action.append(actionTitle,actionStatus,actionBox);p.after(action);
+  const key={p_ruta:row.ruta_original||row.ruta,p_fila:row.fila,p_col:row.columna};
+  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/El_Salvador",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const field=(parent,label,input)=>{const wrap=document.createElement("label");wrap.textContent=label;wrap.append(input);parent.append(wrap);return input;};
+  const actionButton=label=>{const b=document.createElement("button");b.type="button";b.className="g2";b.textContent=label;return b;};
+  const closeBtn=actionButton("Registrar cancelación o depuración"),returnBtn=actionButton("Registrar devolución");actionBox.append(closeBtn,returnBtn);
+  let actionBusy=false;
+  closeBtn.onclick=async()=>{
+   if(actionBusy||!active()||seq!==cardSeq)return;actionBusy=true;closeBtn.disabled=returnBtn.disabled=true;actionStatus.textContent="Verificando saldo…";
+   try{
+    const {data:z,error}=await SB.rpc("cln_consultar_cierre_h_v77",key);if(!active()||seq!==cardSeq)return;if(error||!z?.valido)throw Error(error?.message||z?.motivo||"Cuenta no validada");
+    const dep=Number(z.saldo)>0,form=document.createElement("form");form.className="cln-adm-filters";const date=field(form,"Fecha de cierre",document.createElement("input"));date.type="date";date.value=today;date.min=z.fecha_minima;date.max=today;date.required=true;
+    const reason=field(form,"Motivo / observación",document.createElement("textarea"));reason.maxLength=1000;reason.required=dep;if(dep)reason.minLength=3;
+    const cost=field(form,"Costo de mercadería ($)",document.createElement("input"));cost.type="number";cost.min="0";cost.step="0.01";cost.max="9999999999.99";cost.required=dep;
+    const depreciation=field(form,"Depreciación ($)",document.createElement("input"));depreciation.type="number";depreciation.min="0";depreciation.step="0.01";depreciation.max="9999999999.99";depreciation.required=dep;
+    if(!dep){cost.disabled=depreciation.disabled=true;cost.parentElement.hidden=depreciation.parentElement.hidden=true;}
+    const save=document.createElement("button");save.type="submit";save.className="g2";save.textContent=dep?"Registrar depuración":"Marcar como cancelada";const feedback=document.createElement("p");feedback.setAttribute("role","status");form.append(save,feedback);actionBox.replaceChildren(form);
+    let op=null;form.onsubmit=async e=>{e.preventDefault();if(actionBusy||!active()||seq!==cardSeq)return;if(!form.checkValidity()||(dep&&Number(depreciation.value)>Number(cost.value)))return;
+     if(!op){if(!confirm(dep?"¿Registrar la depuración de esta cuenta histórica?":"¿Marcar esta cuenta histórica como cancelada?"))return;op={...key,p_tipo:dep?"depurada":"cancelada",p_fecha:date.value,p_motivo:reason.value.trim(),p_esperado:z.saldo,p_costo:dep?cost.value:null,p_depreciacion:dep?depreciation.value:null,p_op:crypto.randomUUID()};}
+     save.disabled=true;for(const x of form.querySelectorAll("input,textarea"))x.disabled=true;feedback.textContent="Guardando cierre…";
+     try{const {data:r,error}=await SB.rpc("cln_registrar_cierre_h_v78",op);if(error||r?.guardado!==true)throw Error(error?.message||"No confirmado");feedback.textContent=dep?"Cuenta depurada y retirada de las rutas.":"Cuenta cancelada y retirada de las rutas.";actionStatus.textContent="Estado actualizado";closeBtn.disabled=returnBtn.disabled=true;if(typeof onChanged==="function")onChanged();}
+     catch(err){feedback.textContent="No se confirmó: "+String(err.message||err)+". Verifica antes de reintentar.";save.disabled=false;for(const x of form.querySelectorAll("input,textarea"))x.disabled=false;}
+    };
+   }catch(err){actionStatus.textContent="No se pudo verificar: "+String(err.message||err);}finally{actionBusy=false;closeBtn.disabled=returnBtn.disabled=false;}
+  };
+  returnBtn.onclick=async()=>{
+   if(actionBusy||!active()||seq!==cardSeq)return;actionBusy=true;closeBtn.disabled=returnBtn.disabled=true;actionStatus.textContent="Verificando devolución…";
+   try{
+    const {data:z,error}=await SB.rpc("cln_consultar_devolucion_manual_h_v80",key);if(error||!z?.valido)throw Error(error?.message||z?.motivo||"Cuenta no validada");
+    const m=z.mercaderia||{},automatic=m.valido===true,form=document.createElement("form");form.className="cln-adm-filters";const date=field(form,"Fecha de recepción",document.createElement("input"));date.type="date";date.value=today;date.min=z.fecha_minima;date.max=today;date.required=true;
+    const reason=field(form,"Motivo de devolución",document.createElement("textarea"));reason.required=true;reason.minLength=3;reason.maxLength=1000;
+    const condition=field(form,"Estado de la mercadería",document.createElement("input"));condition.required=true;condition.minLength=2;condition.maxLength=500;
+    let item=null,qty=null,evidence=null;
+    if(automatic){actionStatus.textContent=(m.cantidad||1)+" × "+(m.nombre||data.articulo)+" · Saldo "+money(z.saldo);}
+    else{
+     actionStatus.textContent="Artículo original: "+(z.articulo_original||data.articulo)+" · Saldo "+money(z.saldo);
+     const select=field(form,"Artículo recibido",document.createElement("select"));for(const it of z.catalogo||[]){const opt=document.createElement("option");opt.value=it.id;opt.textContent=it.nombre;select.append(opt);}select.required=true;item=select;
+     qty=field(form,"Cantidad recibida",document.createElement("input"));qty.type="number";qty.min="1";qty.max="999";qty.step="1";qty.value="1";qty.required=true;
+     evidence=field(form,"Referencia de identificación (factura, etiqueta o revisión física)",document.createElement("textarea"));evidence.required=true;evidence.minLength=5;evidence.maxLength=500;
+    }
+    const confirmBox=field(form,"Confirmo que recibimos la mercadería y no se ha registrado antes",document.createElement("input"));confirmBox.type="checkbox";confirmBox.required=true;
+    const save=document.createElement("button");save.type="submit";save.className="g2";save.textContent="Registrar devolución total";const feedback=document.createElement("p");feedback.setAttribute("role","status");form.append(save,feedback);actionBox.replaceChildren(form);
+    let op=null;form.onsubmit=async e=>{e.preventDefault();if(actionBusy||!active()||seq!==cardSeq||!form.checkValidity())return;
+     if(!op){if(!confirm("¿Registrar la devolución total de esta cuenta histórica? La cuenta saldrá de rutas y la mercadería pasará a revisión de Garantías."))return;op={...key,p_fecha:date.value,p_motivo:reason.value.trim(),p_estado:condition.value.trim(),p_esperado:z.saldo,p_op:crypto.randomUUID(),...(automatic?{p_item:m.item_id,p_cantidad:m.cantidad}:{p_lineas:[{item_id:item.value,cantidad:Number(qty.value)}],p_evidencia:evidence.value.trim()})};}
+     save.disabled=true;for(const x of form.querySelectorAll("input,textarea,select"))x.disabled=true;feedback.textContent="Registrando devolución…";
+     try{const rpc=automatic?"cln_registrar_devolucion_h_v79":"cln_registrar_devolucion_manual_h_v80";const {data:r,error}=await SB.rpc(rpc,op);if(error||r?.guardado!==true)throw Error(error?.message||"No confirmado");feedback.textContent="Devolución registrada. La cuenta salió de rutas y la mercadería pasó a revisión de Garantías.";actionStatus.textContent="Devolución guardada";closeBtn.disabled=returnBtn.disabled=true;if(typeof onChanged==="function")onChanged();}
+     catch(err){feedback.textContent="No se confirmó: "+String(err.message||err)+". Verifica antes de reintentar.";save.disabled=false;for(const x of form.querySelectorAll("input,textarea,select"))x.disabled=false;}
+    };
+   }catch(err){actionStatus.textContent="No se pudo verificar: "+String(err.message||err);}finally{actionBusy=false;closeBtn.disabled=returnBtn.disabled=false;}
+  };
+ }
  if(row.origen==="excel_v43"&&row.estado==="historica_activa"&&clnRouteInfoV42(row.ruta).active){
   const payments=document.createElement("section");payments.className="cln-adm-detail cln-card-actions-v74";p.after(payments);
   clnOpenArchivePaymentsV44(payments,row,()=>active()&&seq===cardSeq&&!card.hidden,()=>{payments.remove();leaveCard=()=>true;},hasRank&&row.numero_ruta>=routeSize?null:()=>navigate(1));
