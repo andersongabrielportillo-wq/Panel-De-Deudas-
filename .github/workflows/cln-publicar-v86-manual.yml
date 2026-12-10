@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'cln-v86-inventario-costos-diciembre'
+          ref: 'cln-v86-busqueda-cuentas-todos-los-anos'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Validar v86 y compatibilidad del shell
         run: |
           set -eu
-          grep -Fq "panel-de-deudas-shell-v86-inventario-costos-diciembre" sw.js
+          grep -Fq "panel-de-deudas-shell-v86-busqueda-cuentas-todos-los-anos" sw.js
           node --check sw.js
           node <<'NODE'
           const fs = require('node:fs');
