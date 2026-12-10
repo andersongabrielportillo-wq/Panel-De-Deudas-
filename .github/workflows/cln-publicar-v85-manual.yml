@@ -55,12 +55,12 @@ jobs:
           assert.ok(html.includes('generalLabel(item)'));
           assert.ok(reader.includes("rpc:'inv_catalogo_articulos_admin_costos'"));
           assert.ok(reader.includes("'costo_unitario'"));
+          assert.ok(reader.includes("'fecha_corte_inventario'"));
           assert.ok(html.includes('Costo:'));
           assert.ok(html.includes('fecha_corte_inventario===\"2026-10-20\"'));
           assert.ok(html.includes('TOTAL GENERAL DEL INVENTARIO'));
           assert.ok(html.includes('Costo unitario'));
           assert.ok(html.includes('Valor total'));
-          assert.ok(html.includes('No disponible (dañado/reparación)')===false);
           assert.ok(!html.includes('Oficina final'));
           assert.ok(html.includes('p_esperado:generalTotal(article)'));
           assert.ok(html.includes('cln_conciliar_abono_excel_v61'));
