@@ -41,7 +41,7 @@ jobs:
           const reader = fs.readFileSync('cl-nexus-reader.cjs','utf8');
           for(const marker of ['const DEBT_GATE_ENABLED=true;','await controller.open(password);','cln_registrar_cierre_v57','cln_cancelar_cuenta_v57','cln_libro_totales_v57','cln_planilla_detalle_v57','cln_buscar_cierre_v57','clnOpenLibroV57','clnPrintCardV52','clnOpenRouteReportV56','cln_mover_tarjeta_v55','cln_editar_cobro_v54','cln_editar_contrato_v53','cln_anticipos_v52','inv_registrar_contrato_integrado','cln_existencias_contratos_v49','cln_supervision_v50','cln_primas_v51','Math.max(0,total-Math.round((Number(deposit.value)||0)*100))','...(returnCents?[returnCents]:[])','reloadNeeded','syncTimer','data.desde===from.value&&data.hasta===to.value']) assert.ok(html.includes(marker),marker);
           assert.equal((html.match(/id="authLogin"/g)||[]).length,1);
-          assert.ok(sw.includes('panel-de-deudas-shell-v86-inventario-costos-diciembre'));
+          assert.ok(sw.includes('panel-de-deudas-shell-v86-busqueda-cuentas-todos-los-anos'));
           assert.ok(sw.includes('if (url.origin !== self.location.origin) return'));
           assert.equal(manifest.start_url,'./');
           assert.equal(manifest.scope,'./');
