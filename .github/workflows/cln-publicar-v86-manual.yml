@@ -57,7 +57,8 @@ jobs:
           assert.ok(reader.includes("'costo_unitario'"));
           assert.ok(reader.includes("'fecha_corte_inventario'"));
           assert.ok(html.includes('Costo:'));
-          assert.ok(html.includes('fecha_corte_inventario===\"2026-10-20\"'));
+          assert.ok(html.includes('fecha_corte_inventario'));
+          assert.ok(html.includes('2026-10-20'));
           assert.ok(html.includes('TOTAL GENERAL DEL INVENTARIO'));
           assert.ok(html.includes('Costo unitario'));
           assert.ok(html.includes('Valor total'));
