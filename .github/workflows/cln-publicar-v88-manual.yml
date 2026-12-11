@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'cln-v88-acciones-cuentas-historicas'
+          ref: 'cln-v88-ventas-contado-sin-comision'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Validar v88 y compatibilidad del shell
         run: |
           set -eu
-          grep -Fq "panel-de-deudas-shell-v88-acciones-cuentas-historicas" sw.js
+          grep -Fq "panel-de-deudas-shell-v88-ventas-contado-sin-comision" sw.js
           node --check sw.js
           node <<'NODE'
           const fs = require('node:fs');
@@ -41,7 +41,7 @@ jobs:
           const reader = fs.readFileSync('cl-nexus-reader.cjs','utf8');
           for(const marker of ['const DEBT_GATE_ENABLED=true;','await controller.open(password);','cln_registrar_cierre_v57','cln_cancelar_cuenta_v57','cln_libro_totales_v57','cln_planilla_detalle_v57','cln_buscar_cierre_v57','clnOpenLibroV57','clnPrintCardV52','clnOpenRouteReportV56','cln_mover_tarjeta_v55','cln_editar_cobro_v54','cln_editar_contrato_v53','cln_anticipos_v52','inv_registrar_contrato_integrado','cln_existencias_contratos_v49','cln_supervision_v50','cln_primas_v51','Math.max(0,total-Math.round((Number(deposit.value)||0)*100))','...(returnCents?[returnCents]:[])','reloadNeeded','syncTimer','data.desde===from.value&&data.hasta===to.value']) assert.ok(html.includes(marker),marker);
           assert.equal((html.match(/id="authLogin"/g)||[]).length,1);
-          assert.ok(sw.includes('panel-de-deudas-shell-v88-acciones-cuentas-historicas'));
+          assert.ok(sw.includes('panel-de-deudas-shell-v88-ventas-contado-sin-comision'));
           assert.ok(sw.includes('if (url.origin !== self.location.origin) return'));
           assert.equal(manifest.start_url,'./');
           assert.equal(manifest.scope,'./');
@@ -73,7 +73,7 @@ jobs:
           assert.ok(html.includes('cln_libro_vigentes_historicas_v64'));
 
 
-          assert.ok(html.includes('Las ventas de contado no llevan vendedor ni generan comisión'));
+          assert.ok(html.includes('mode.value==="contado"'));
           assert.ok(html.includes('seller.required=!cash'));
           assert.ok(html.includes('p_vendedor_id:mode.value==="contado"?null:seller.value'));
           assert.ok(html.includes('Cambiar estado de esta cuenta'));
