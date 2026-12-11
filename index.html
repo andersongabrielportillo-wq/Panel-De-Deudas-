@@ -3645,7 +3645,7 @@ async function openIndependentModule(id){
    clnHubDetail.append(voidForm);
    const saleForm=document.createElement("form");
    const saleHeading=document.createElement("h4");saleHeading.textContent="Registrar venta";
-   const seller=document.createElement("select");seller.required=true;seller.setAttribute("aria-label","Vendedor");
+   const seller=document.createElement("select");seller.required=false;seller.setAttribute("aria-label","Vendedor");
    const sellerPlaceholder=document.createElement("option");sellerPlaceholder.value="";sellerPlaceholder.textContent="Seleccionar vendedor";seller.append(sellerPlaceholder);
    const sellers=await nexusReader.list("sellers");
    if(token!==nexusViewEpoch||moduleHub.hidden)return;
@@ -3678,6 +3678,8 @@ async function openIndependentModule(id){
    const overallDiscount=document.createElement("input");overallDiscount.type="number";overallDiscount.min="0";overallDiscount.step="0.01";overallDiscount.value="0";overallDiscount.required=true;overallDiscount.placeholder="Descuento general";overallDiscount.setAttribute("aria-label","Descuento general");
    const saleNotes=document.createElement("textarea");saleNotes.placeholder="Observaciones";saleNotes.setAttribute("aria-label","Observaciones de venta");
    const saleButton=document.createElement("button");saleButton.type="submit";saleButton.className="g2";saleButton.textContent="Confirmar venta";
+   const syncSellerRequirement=()=>{const cash=mode.value==="contado";seller.required=!cash;seller.disabled=cash;seller.hidden=cash;};
+   mode.addEventListener("change",syncSellerRequirement);syncSellerRequirement();
    saleForm.append(saleHeading,seller,mode,lines,addLine,overallDiscount,saleNotes,saleButton);
    let pendingSaleOp=null,pendingSalePayload=null;
    saleForm.onsubmit=async event=>{
@@ -3693,10 +3695,10 @@ async function openIndependentModule(id){
     try{
      if(!window.CLNexusActions)throw Error("Motor de operaciones no disponible");
      const actions=window.CLNexusActions.createNexusActions({client:SB,authorized:()=>!!SB_UID&&!!SB_WID});
-     const result=await actions.execute("sale",{p_vendedor_id:seller.value,p_modalidad:mode.value,p_articulos:articles,p_descuento:Number(overallDiscount.value),p_observaciones:saleNotes.value.trim(),p_client_op_id:pendingSaleOp});
+     const result=await actions.execute("sale",{p_vendedor_id:mode.value==="credito"?seller.value:null,p_modalidad:mode.value,p_articulos:articles,p_descuento:Number(overallDiscount.value),p_observaciones:saleNotes.value.trim(),p_client_op_id:pendingSaleOp});
      if(token!==nexusViewEpoch||moduleHub.hidden)return;
      status.textContent="Venta confirmada. ID: "+String(result);
-     pendingSaleOp=null;pendingSalePayload=null;saleForm.reset();lines.replaceChildren();saleItems.length=0;makeLine();
+     pendingSaleOp=null;pendingSalePayload=null;saleForm.reset();syncSellerRequirement();lines.replaceChildren();saleItems.length=0;makeLine();
     }catch(e){if(token===nexusViewEpoch)status.textContent="Venta no confirmada. Antes de reintentar comprueba si ya se registró. Operación: "+pendingSaleOp+". "+e.message}
     finally{saleButton.disabled=false}
    };
