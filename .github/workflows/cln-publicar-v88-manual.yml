@@ -1,4 +1,4 @@
-name: Publicar CL Nexus v88 - Acciones para cuentas históricas
+name: Publicar CL Nexus v88 - Ventas de contado sin comisiones
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validar v88 y compatibilidad del shell
+      - name: Validar v88, ventas de contado y compatibilidad del shell
         run: |
           set -eu
           grep -Fq "panel-de-deudas-shell-v88-ventas-contado-sin-comisiones" sw.js
@@ -112,13 +112,28 @@ jobs:
           assert.ok(actionSource.includes("optional:['p_vendedor_id']"));
           assert.ok(actionSource.includes("params.p_modalidad==='credito'"));
           assert.ok(actionSource.includes("params.p_modalidad==='contado'"));
+          assert.ok(actionSource.includes("blankSaleNotes=action==='sale'&&key==='p_observaciones'"));
+          async function testSaleAdapter(){
+            const {createNexusActions}=require('./cl-nexus-actions.cjs');
+            const calls=[];
+            const api=createNexusActions({client:{rpc:async(name,args)=>{calls.push({name,args});return {data:'venta-test',error:null};}},authorized:()=>true});
+            const id='11111111-1111-4111-8111-111111111111';
+            const base={p_modalidad:'contado',p_articulos:[{item_id:id,location_id:1,cantidad:1,precio_unitario:10,descuento:0}],p_descuento:0,p_observaciones:'',p_client_op_id:id};
+            await api.execute('sale',{...base,p_vendedor_id:null});
+            assert.equal(calls[0].args.p_vendedor_id,null);
+            await assert.rejects(()=>api.execute('sale',{...base,p_modalidad:'credito',p_vendedor_id:null,p_client_op_id:'22222222-2222-4222-8222-222222222222'}),/Selecciona un vendedor/);
+            await assert.rejects(()=>api.execute('sale',{...base,p_vendedor_id:id,p_client_op_id:'33333333-3333-4333-8333-333333333333'}),/no llevan vendedor/);
+            await api.execute('sale',{...base,p_modalidad:'credito',p_vendedor_id:id,p_client_op_id:'44444444-4444-4444-8444-444444444444'});
+            assert.equal(calls.length,2);
+          }
+          testSaleAdapter().then(()=>console.log('Pruebas del adaptador de ventas contado/crédito aprobadas.')).catch(e=>{console.error(e);process.exitCode=1;});
           const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
           assert.ok(scripts.length>=3);
           for(const code of scripts)new vm.Script(code);
           const code=html.match(/function clnDraftPayrollTotals\(base,earnings,deductions\)\{[\s\S]*?\n\}/)[0];
           const calc=vm.runInNewContext(code+';clnDraftPayrollTotals');
           for(const [base,earn,disc,expected] of [[[20000],[],[12000],8000],[[20000],[230],[230],20000],[[20000],[],[230],19770],[[null],[],[230],-230],[[null],[],[],null],[[20000],[230],[1980,230],18020]])assert.equal(calc(base,earn,disc).net,expected);
-          console.log('Validaciones estáticas, inventario v85, búsqueda global v86, acciones históricas v87 y ventas de contado sin vendedor/comisión v88 aprobadas.');
+          console.log('Validaciones estáticas, inventario v85, búsqueda global v86 y compatibilidad histórica v87 aprobadas.');
           NODE
       - name: Probar ventanas en Chromium sin datos reales
         run: |
