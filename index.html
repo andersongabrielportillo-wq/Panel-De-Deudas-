@@ -3678,7 +3678,11 @@ async function openIndependentModule(id){
    const overallDiscount=document.createElement("input");overallDiscount.type="number";overallDiscount.min="0";overallDiscount.step="0.01";overallDiscount.value="0";overallDiscount.required=true;overallDiscount.placeholder="Descuento general";overallDiscount.setAttribute("aria-label","Descuento general");
    const saleNotes=document.createElement("textarea");saleNotes.placeholder="Observaciones";saleNotes.setAttribute("aria-label","Observaciones de venta");
    const saleButton=document.createElement("button");saleButton.type="submit";saleButton.className="g2";saleButton.textContent="Confirmar venta";
-   saleForm.append(saleHeading,seller,mode,lines,addLine,overallDiscount,saleNotes,saleButton);
+   const sellerLabel=document.createElement("label");sellerLabel.textContent="Vendedor";sellerLabel.append(seller);sellerLabel.dataset.cashOptional="true";
+   const modeLabel=document.createElement("label");modeLabel.textContent="Modalidad";modeLabel.append(mode);
+   const syncSaleMode=()=>{const cash=mode.value==="contado";seller.required=!cash;sellerLabel.hidden=cash;if(cash)seller.value="";};
+   mode.addEventListener("change",syncSaleMode);syncSaleMode();
+   saleForm.append(saleHeading,modeLabel,sellerLabel,lines,addLine,overallDiscount,saleNotes,saleButton);
    let pendingSaleOp=null,pendingSalePayload=null;
    saleForm.onsubmit=async event=>{
     event.preventDefault();
@@ -3686,14 +3690,15 @@ async function openIndependentModule(id){
     const articles=saleItems.map(line=>({item_id:line.itemSelect.value,location_id:Number(line.locationSelect.value),cantidad:Number(line.qty.value),precio_unitario:Number(line.price.value),descuento:Number(line.discount.value)}));
     if(articles.some(line=>!line.item_id||!Number.isInteger(line.cantidad)||line.cantidad<=0||!Number.isFinite(line.precio_unitario)||line.precio_unitario<0||!Number.isFinite(line.descuento)||line.descuento<0)){status.textContent="Revisa cantidades, precios y descuentos.";return}
     if(!confirm("¿Confirmar venta? El servidor descontará las existencias."))return;
-    const payload=JSON.stringify({seller:seller.value,mode:mode.value,articles,discount:Number(overallDiscount.value),notes:saleNotes.value.trim()});
+    if(mode.value==="credito"&&!seller.value){status.textContent="Selecciona el vendedor para una venta a crédito.";return}
+    const payload=JSON.stringify({seller:mode.value==="contado"?null:seller.value,mode:mode.value,articles,discount:Number(overallDiscount.value),notes:saleNotes.value.trim()});
     if(pendingSaleOp&&pendingSalePayload!==payload){status.textContent="Hay una venta anterior sin confirmar. Verifica su resultado antes de cambiar artículos o cantidades.";return}
     if(!pendingSaleOp){pendingSaleOp=crypto.randomUUID();pendingSalePayload=payload}
     saleButton.disabled=true;status.textContent="Registrando venta. No cierres esta pantalla…";
     try{
      if(!window.CLNexusActions)throw Error("Motor de operaciones no disponible");
      const actions=window.CLNexusActions.createNexusActions({client:SB,authorized:()=>!!SB_UID&&!!SB_WID});
-     const result=await actions.execute("sale",{p_vendedor_id:seller.value,p_modalidad:mode.value,p_articulos:articles,p_descuento:Number(overallDiscount.value),p_observaciones:saleNotes.value.trim(),p_client_op_id:pendingSaleOp});
+     const result=await actions.execute("sale",{p_vendedor_id:mode.value==="contado"?null:seller.value,p_modalidad:mode.value,p_articulos:articles,p_descuento:Number(overallDiscount.value),p_observaciones:saleNotes.value.trim(),p_client_op_id:pendingSaleOp});
      if(token!==nexusViewEpoch||moduleHub.hidden)return;
      status.textContent="Venta confirmada. ID: "+String(result);
      pendingSaleOp=null;pendingSalePayload=null;saleForm.reset();lines.replaceChildren();saleItems.length=0;makeLine();
