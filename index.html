@@ -3677,11 +3677,15 @@ async function openIndependentModule(id){
    addLine.onclick=makeLine;makeLine();
    const overallDiscount=document.createElement("input");overallDiscount.type="number";overallDiscount.min="0";overallDiscount.step="0.01";overallDiscount.value="0";overallDiscount.required=true;overallDiscount.placeholder="Descuento general";overallDiscount.setAttribute("aria-label","Descuento general");
    const saleNotes=document.createElement("textarea");saleNotes.placeholder="Observaciones";saleNotes.setAttribute("aria-label","Observaciones de venta");
+   mode.addEventListener("change",()=>{for(const line of saleItems){const cash=mode.value==="contado";line.qty.hidden=cash;line.locationSelect.hidden=cash;line.discount.hidden=cash;if(cash){line.qty.value="1";line.locationSelect.value="1";line.discount.value="0";}}overallDiscount.hidden=mode.value==="contado";saleNotes.hidden=mode.value==="contado";});
    const saleButton=document.createElement("button");saleButton.type="submit";saleButton.className="g2";saleButton.textContent="Confirmar venta";
    const sellerLabel=document.createElement("label");sellerLabel.textContent="Vendedor";sellerLabel.append(seller);sellerLabel.dataset.cashOptional="true";
    const modeLabel=document.createElement("label");modeLabel.textContent="Modalidad";modeLabel.append(mode);
-   const syncSaleMode=()=>{const cash=mode.value==="contado";seller.required=!cash;sellerLabel.hidden=cash;if(cash)seller.value="";};
-   mode.addEventListener("change",syncSaleMode);syncSaleMode();
+   const syncSaleMode=()=>{const cash=mode.value==="contado";seller.required=!cash;sellerLabel.hidden=cash;if(cash)seller.value="";
+    for(const line of saleItems){line.qty.value=cash?"1":line.qty.value;line.locationSelect.value=cash?"1":line.locationSelect.value;line.discount.value="0";line.qty.hidden=cash;line.locationSelect.hidden=cash;line.discount.hidden=cash;}
+    overallDiscount.hidden=cash;saleNotes.hidden=cash;
+   };
+   mode.addEventListener("change",syncSaleMode);
    saleForm.append(saleHeading,modeLabel,sellerLabel,lines,addLine,overallDiscount,saleNotes,saleButton);
    let pendingSaleOp=null,pendingSalePayload=null;
    saleForm.onsubmit=async event=>{
