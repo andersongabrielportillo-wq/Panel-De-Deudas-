@@ -6,7 +6,7 @@ const specs=Object.freeze({
  move:{rpc:'inv_registrar_movimiento',required:['p_item_id','p_tipo','p_cantidad','p_observaciones','p_client_op_id'],optional:['p_origen','p_destino','p_vendedor']},
  renameItem:{rpc:'inv_corregir_nombre_articulo',required:['p_item_id','p_nombre','p_nombre_esperado'],optional:[]},
  adjustStock:{rpc:'inv_ajustar_existencia',required:['p_item_id','p_location_id','p_nueva','p_esperado','p_motivo','p_client_op_id'],optional:[]},
- sale:{rpc:'inv_registrar_venta',required:['p_vendedor_id','p_modalidad','p_articulos','p_descuento','p_observaciones','p_client_op_id'],optional:[]},
+ sale:{rpc:'inv_registrar_venta',required:['p_modalidad','p_articulos','p_descuento','p_observaciones','p_client_op_id'],optional:['p_vendedor_id']},
  voidSale:{rpc:'inv_anular_venta',required:['p_venta_id','p_motivo'],optional:[]},
  warrantyRelease:{rpc:'inv_liberar_garantia',required:['p_item_id','p_destino','p_cantidad','p_observaciones'],optional:[]},
  requestEntry:{rpc:'inv_solicitar_entrada',required:['p_item_id','p_location_id','p_cantidad','p_observaciones'],optional:[]},
@@ -32,6 +32,8 @@ function createNexusActions({client,authorized}={}){
   if(!spec)throw Error('Operación no permitida');
   if(!authorized())throw Error('Sesión no autorizada');
   if(!params||typeof params!=='object'||Array.isArray(params))throw Error('Parámetros inválidos');
+  if(action==='sale'&&params.p_modalidad==='credito'&&(typeof params.p_vendedor_id!=='string'||!params.p_vendedor_id.trim()))throw Error('Selecciona un vendedor para la venta a crédito');
+  if(action==='sale'&&params.p_modalidad==='contado'&&params.p_vendedor_id!=null&&params.p_vendedor_id!=='')throw Error('Las ventas de contado no llevan vendedor');
   const keys=[...spec.required,...spec.optional];
   if(Object.keys(params).some(k=>!keys.includes(k)))throw Error('Parámetro inesperado');
   for(const key of spec.required){
