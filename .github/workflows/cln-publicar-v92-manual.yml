@@ -87,7 +87,9 @@ jobs:
           assert.ok(html.includes('cln_buscar_archivo_v56'));
           assert.ok(html.includes('historicalRows=archive.filas'), 'búsqueda histórica integrada');
           assert.ok(html.includes('SB.rpc("cln_registrar_cierre_h_v78",pending)'), 'cancelación histórica protegida');
-          assert.ok(html.includes('row.estado_cobro!=="liquidada"||Number(row.saldo_actual)!==0'), 'bloqueo por saldo histórico');
+          assert.ok(html.includes('row.saldo_actual==null||!Number.isFinite(Number(row.saldo_actual))'), 'solo requiere saldo verificable; permite saldo pendiente');
+          assert.ok(html.includes('aunque tenga saldo pendiente'), 'permite confirmar cancelación histórica con saldo distinto de cero');
+          assert.ok(html.includes('p_esperado:Number(row.saldo_actual)'), 'valida el saldo actual sin exigir que sea cero');
           assert.ok(html.includes('cln_tarjeta_archivo_v43'));
           assert.ok(html.includes('Ventas vigentes · tarjetas del archivo'));
           assert.ok(html.includes('cln_registrar_descuento_v66'));
