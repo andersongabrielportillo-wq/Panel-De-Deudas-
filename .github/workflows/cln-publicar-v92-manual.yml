@@ -1,4 +1,4 @@
-name: Validar y publicar CL Nexus v92 - Planillas con ventas y totales
+name: Validar y publicar CL Nexus v92 - Búsqueda global de cancelaciones históricas
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validar v92, ventas de contado y compatibilidad del shell
+      - name: Validar v92, búsqueda digital e histórica de cancelaciones
         run: |
           set -eu
           grep -Fq "panel-de-deudas-shell-v92-busqueda-cancelaciones-global" sw.js
