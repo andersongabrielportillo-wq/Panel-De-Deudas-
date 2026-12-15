@@ -2428,7 +2428,7 @@ function clnOpenPayrollDraft(panel,active,person,contribution,personId,range,pro
     await refreshPaid();
     if(!active())return;if(!paidVerified)throw Error("No se pudieron verificar las comisiones del período; reintenta antes de imprimir.");
     if(returnRows.length)details.push({title:"Devoluciones",columns:["Fecha","Cliente","Concepto","Monto","Aplicación"],rows:returnRows.map(a=>[a.fecha,a.cliente,a.concepto,money(Math.round(Number(a.monto)*100)),a.modalidad])});
-    if(advanceRows.length)details.push({title:"Anticipos registrados",columns:["Fecha","Motivo","Monto","Estado"],rows:advanceRows.map(a=>[a.fecha,a.motivo,money(Math.round(Number(a.monto)*100)),a.anulado_en?"Anulado: "+a.motivo_anulacion:"Pendiente de liquidación"])});
+    if(advanceRows.length)details.push({title:"Anticipos registrados",columns:["Fecha","Motivo","Monto","Estado"],rows:advanceRows.map(a=>[a.fecha,a.motivo,money(Math.round(Number(a.monto)*100))])});
     recalc();
     const summaryRows=[["Supervisión",money(supervisionCents)],["Anulaciones de supervisión",money(supervisionVoidCents)],["Descuentos por devoluciones",money(returnCents)],["Comisiones pendientes revertidas (informativo)",money(reversedCents)],...["Sueldo base","Días adicionales","Otros ingresos"].map((label,i)=>[label,money(baseValues[i])]),
      ...Object.entries(summaryOutputs).map(([key,o])=>[({cobros:"Comisiones por cobros externos",ventas:"Comisiones por ventas externas",anticipos:"Anticipos",faltantes:"Faltantes",hurtos:"Hurtos",articulos:"Artículos",varios:"Varios"})[key]||key,o.textContent||"—"]),
