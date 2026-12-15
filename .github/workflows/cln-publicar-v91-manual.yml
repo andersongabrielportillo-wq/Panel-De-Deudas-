@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'cln-v91-planillas-ventas-anticipos'
+          ref: 'cln-v91-devoluciones-abonos-comision'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Validar v91, ventas de contado y compatibilidad del shell
         run: |
           set -eu
-          grep -Fq "panel-de-deudas-shell-v91-planillas-ventas-anticipos" sw.js
+          grep -Fq "panel-de-deudas-shell-v91-devoluciones-abonos-comision" sw.js
           node --check sw.js
           node <<'NODE'
           const fs = require('node:fs');
