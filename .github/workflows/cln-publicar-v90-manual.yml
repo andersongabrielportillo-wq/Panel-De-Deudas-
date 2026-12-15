@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'cln-v90-planillas-ventas-totales'
+          ref: 'cln-v90-planillas-ventas-anticipos'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
