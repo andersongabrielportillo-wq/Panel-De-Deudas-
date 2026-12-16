@@ -935,7 +935,7 @@ $function$
  SELECT coalesce(sum(monto),0),max(fecha),coalesce(sum(comision_cobro),0) INTO a,ultima,cobro_com FROM public.cln_route_payments WHERE contrato_id=p_id;
  SELECT coalesce(sum(monto),0) INTO pr FROM public.inv_contrato_primas WHERE contrato_id=p_id AND estado='recibida';
  saldo:=v.total-pr-a;
- IF p_tipo='devolucion' THEN abonado_cliente:=(p_datos->>'total_abonado_cliente')::numeric; IF abonado_cliente>v.total THEN RAISE EXCEPTION 'El total abonado no puede superar el valor de la venta';END IF; END IF;
+ abonado_cliente:=(p_datos->>'total_abonado_cliente')::numeric; IF abonado_cliente>v.total THEN RAISE EXCEPTION 'El monto cancelado no puede superar el valor original de la venta';END IF;
  IF saldo<0 OR (p_tipo='depurada' AND saldo=0) THEN RAISE EXCEPTION 'Saldo no válido para este cierre';END IF;
  IF p_fecha<greatest(c.fecha,ultima,(SELECT max((fecha_recibida AT TIME ZONE 'America/El_Salvador')::date) FROM public.inv_contrato_primas WHERE contrato_id=p_id AND estado='recibida')) THEN RAISE EXCEPTION 'Fecha anterior a venta o último abono';END IF;
  SELECT monto INTO ultimo FROM public.cln_route_payments WHERE contrato_id=p_id ORDER BY fecha DESC,creado_en DESC,id DESC LIMIT 1;
@@ -960,7 +960,7 @@ $function$
  END IF;
  INSERT INTO cln_admin_internal.cierres_comerciales_v57(contrato_id,op_id,tipo,fecha,fecha_venta,valor,prima,abonos,saldo,ultimo_abono,datos,motivo,actor)
  VALUES(p_id,p_op,p_tipo,p_fecha,c.fecha,v.total,pr,a,saldo,coalesce(ultimo,pr),d,trim(p_motivo),u);
- IF p_tipo='devolucion' THEN
+ IF p_tipo IN ('devolucion','depurada') THEN
  descuento_vendedor:=CASE WHEN pagada THEN greatest(reversible-abonado_cliente,0) ELSE reversible END;
  INSERT INTO cln_admin_internal.reversiones_devolucion_v57 VALUES(p_id,persona,'vendedor',p_fecha,descuento_vendedor,CASE WHEN pagada THEN 'descuento_planilla' ELSE 'pendiente_revertida' END,jsonb_build_object('comision_original',c.comision_total,'comision_reversible',reversible,'total_abonado_cliente',abonado_cliente,'descuento_calculado',descuento_vendedor,'bateria',bono,'productividad',prod));
  IF NOT pagada THEN
@@ -1117,7 +1117,7 @@ $function$
  UPDATE public.inv_contratos SET comision_total=prod,actualizado_en=clock_timestamp() WHERE id=p_id;
  END IF;
  IF sup.contrato_id IS NOT NULL THEN
- INSERT INTO cln_admin_internal.reversiones_devolucion_v57 VALUES(p_id,sup.persona_id,'supervisor',p_fecha,sup.comision,'descuento_planilla',jsonb_build_object('total_supervisado',sup.total));
+ INSERT INTO cln_admin_internal.reversiones_devolucion_v57 VALUES(p_id,sup.persona_id,'supervisor',p_fecha,round(v.total*0.01,2),'descuento_planilla',jsonb_build_object('total_original_venta',v.total,'porcentaje',1,'descuento_calculado',round(v.total*0.01,2)));
  END IF;
  END IF;
  RETURN jsonb_build_object('guardado',true);
