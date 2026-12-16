@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [cln-v95-cierres-historicos]
   push:
-    branches: [main]
+    branches: [main, cln-v95-cierres-historicos, cln-v96-cierres-historicos]
 permissions:
   contents: read
   pages: write
@@ -56,7 +56,7 @@ jobs:
           console.log('CL Nexus v96: JavaScript, cuatro acciones, monto cancelado, supervisor, RPC y regla de comisión validados.');
           NODE
       - name: Empaquetar PWA para Pages
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           set -eu
           mkdir -p _pages_cln/icons
@@ -68,11 +68,11 @@ jobs:
           touch _pages_cln/.nojekyll
           git rev-parse HEAD > _pages_cln/cln-version.txt
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: _pages_cln
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
