@@ -1,0 +1,81 @@
+name: CL Nexus v96 - Cierres históricos
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: cln-pages-deployment
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar scripts, cierres históricos y reglas de planilla
+        run: |
+          set -eu
+          node --check sw.js
+          for f in cl-nexus-reader.cjs cl-nexus-actions.cjs cln-http-auth-probe.cjs debt-gate-client.cjs debt-module-controller.cjs debt-cache-preflight.cjs debt-legacy-backup.cjs debt-encrypted-backup.cjs; do
+            node --check "$f"
+          done
+          node <<'NODE'
+          const fs=require('node:fs');
+          const vm=require('node:vm');
+          const assert=require('node:assert/strict');
+          const html=fs.readFileSync('index.html','utf8');
+          const sw=fs.readFileSync('sw.js','utf8');
+          const sql=fs.readFileSync('supabase/migrations/20261216000200_v95_cierres_historicos_planillas.sql','utf8');
+          const manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
+          for(const label of ['Marcar como cancelada','Marcar como devolución','Marcar como depurada','Marcar como recogida']) assert.ok(html.includes(label),label);
+          assert.ok(html.includes('SB.rpc("cln_registrar_cierre_h_v80",pending)'),'RPC de cierre histórico nuevo');
+          assert.ok(html.includes('SB.rpc("cln_planilla_detalle_v95",'),'RPC planilla histórica');
+          assert.ok(html.includes('supervisor.required=action!=="cancelada"'),'supervisor identificable y requerido en reversos');
+          assert.ok(html.includes('p_monto_cancelado:action==="cancelada"?0:Number(paid.value)'),'monto cancelado');
+          assert.ok(sql.includes("IF p_monto_cancelado<v_comision THEN v_descuento_vendedor:=v_comision; END IF;"),'comisión completa cuando monto cancelado es inferior');
+          assert.ok(sql.includes("round(v_valor*0.01,2)"),'descuento de supervisor 1%');
+          assert.ok(sql.includes("'recogida'::text"),'tipo recogida en constraint');
+          assert.ok(sql.includes('ajustes_historicos_planilla_v95'),'ajuste histórico a planillas');
+          assert.ok(sql.includes('REVOKE ALL ON FUNCTION public.cln_registrar_cierre_h_v80'),'permisos del RPC');
+          assert.ok(sw.includes('panel-de-deudas-shell-v96-cierres-historicos'),'cache versionada');
+          assert.equal(manifest.start_url,'./');
+          assert.equal(manifest.scope,'./');
+          const scripts=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
+          assert.ok(scripts.length>=3,'scripts inline disponibles');
+          for(const code of scripts)new vm.Script(code);
+          console.log('CL Nexus v96: validaciones de JavaScript, cuatro cierres, comisión completa y supervisor 1% aprobadas.');
+          NODE
+      - name: Empaquetar shell de CL Nexus
+        run: |
+          set -eu
+          mkdir -p _pages_cln/icons
+          cp index.html sw.js manifest.webmanifest _pages_cln/
+          for f in cl-nexus-reader.cjs cl-nexus-actions.cjs cln-http-auth-probe.cjs debt-gate-client.cjs debt-module-controller.cjs debt-cache-preflight.cjs debt-legacy-backup.cjs debt-encrypted-backup.cjs; do
+            cp "$f" _pages_cln/
+          done
+          cp icons/icon-192.png icons/icon-512.png _pages_cln/icons/
+          touch _pages_cln/.nojekyll
+          git rev-parse HEAD > _pages_cln/cln-version.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages_cln
+  deploy:
+    if: github.event_name == 'push'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: validate
+    steps:
+      - name: Publicar CL Nexus v96
+        id: deployment
+        uses: actions/deploy-pages@v4
