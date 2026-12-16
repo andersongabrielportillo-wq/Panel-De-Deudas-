@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [cln-v95-cierres-historicos]
   push:
-    branches: [main, cln-v96-release-candidate]
+    branches: [main, cln-v96-release-candidate, cln-v96-release-candidate2]
 permissions:
   contents: read
   pages: write
