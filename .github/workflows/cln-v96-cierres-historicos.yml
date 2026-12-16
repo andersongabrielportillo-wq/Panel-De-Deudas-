@@ -50,7 +50,7 @@ jobs:
           assert.ok(sw.includes('panel-de-deudas-shell-v96-cierres-historicos'),'cache versionada');
           assert.equal(manifest.start_url,'./');
           assert.equal(manifest.scope,'./');
-          const scripts=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
+          const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
           assert.ok(scripts.length>=3,'scripts inline disponibles');
           for(const code of scripts)new vm.Script(code);
           console.log('CL Nexus v96: JavaScript, cuatro acciones, monto cancelado, supervisor, RPC y regla de comisión validados.');
