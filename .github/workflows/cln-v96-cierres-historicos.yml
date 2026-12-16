@@ -1,0 +1,98 @@
+name: Validar y publicar CL Nexus v96 - Cierres históricos
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar después de validar
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: cln-pages-deployment
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cln-v96-cierres-historicos
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validar versión, formularios y fórmulas históricas
+        run: |
+          set -eu
+          grep -Fq "panel-de-deudas-shell-v96-cierres-historicos" sw.js
+          node --check sw.js
+          node --check cl-nexus-reader.cjs
+          node --check cl-nexus-actions.cjs
+          node --check cln-http-auth-probe.cjs
+          node --check debt-gate-client.cjs
+          node --check debt-module-controller.cjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const assert = require('node:assert/strict');
+          const html = fs.readFileSync('index.html','utf8');
+          const sql = fs.readFileSync('supabase/migrations/20261216000200_v95_cierres_historicos_planillas.sql','utf8');
+          const sw = fs.readFileSync('sw.js','utf8');
+          const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
+          for (const marker of [
+            'Marcar como cancelada','Marcar como devolución','Marcar como depurada','Marcar como recogida',
+            'Monto cancelado por el cliente ($)','p_monto_cancelado','p_supervisor',
+            'SB.rpc("cln_registrar_cierre_h_v80",pending)',
+            'SB.rpc("cln_planilla_detalle_v95"',
+            'cln_buscar_archivo_v56','historicalRows=archive.filas'
+          ]) assert.ok(html.includes(marker), 'Falta: '+marker);
+          assert.ok(sql.includes("IF p_monto_cancelado<v_comision THEN v_descuento_vendedor:=v_comision; END IF;"), 'Descuento completo de comisión si el monto pagado no la cubre');
+          assert.ok(sql.includes("round(v_valor*0.01,2)"), 'Reversión del 1% del supervisor');
+          assert.ok(sql.includes("ajustes_historicos_planilla_v95"), 'Ajustes históricos incluidos en planillas');
+          assert.ok(sql.includes("'recogida'"), 'Tipo recogida habilitado');
+          assert.ok(sw.includes("panel-de-deudas-shell-v96-cierres-historicos"));
+          assert.equal(manifest.start_url,'./');
+          assert.equal(manifest.scope,'./');
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
+          assert.ok(scripts.length>=3, 'Se esperaban scripts del PWA');
+          for (const code of scripts) new vm.Script(code);
+          console.log('Validación CL Nexus v96 aprobada: interfaz, JavaScript, cuatro cierres y descuentos de planilla.');
+          NODE
+      - name: Empaquetar shell PWA
+        run: |
+          set -eu
+          mkdir -p _pages_cln/icons
+          cp index.html sw.js manifest.webmanifest _pages_cln/
+          for f in cl-nexus-reader.cjs cl-nexus-actions.cjs cln-http-auth-probe.cjs debt-gate-client.cjs debt-module-controller.cjs debt-cache-preflight.cjs debt-legacy-backup.cjs debt-encrypted-backup.cjs; do
+            node --check "$f"
+            cp "$f" _pages_cln/
+          done
+          cp icons/icon-192.png icons/icon-512.png _pages_cln/icons/
+          touch _pages_cln/.nojekyll
+          git rev-parse HEAD > _pages_cln/cln-version.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages_cln
+  deploy:
+    if: ${{ github.event_name == 'push' || inputs.publicar }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: build
+    steps:
+      - name: Publicar CL Nexus v96
+        id: deployment
+        uses: actions/deploy-pages@v4
