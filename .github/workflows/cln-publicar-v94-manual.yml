@@ -1,4 +1,4 @@
-name: Validar y publicar CL Nexus v94 - Monto cancelado en cierres
+name: Validar y publicar CL Nexus v95 - Formulario completo de cierres
 on:
   workflow_dispatch:
     inputs:
