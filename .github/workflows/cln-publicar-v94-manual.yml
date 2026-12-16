@@ -1,4 +1,4 @@
-name: Validar y publicar CL Nexus v94 - Monto cancelado en cierres
+name: Validar y publicar CL Nexus v95 - Formulario completo de cierres
 on:
   workflow_dispatch:
     inputs:
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'cln-v94-monto-cancelado-cierres'
+          ref: 'cln-v95-formulario-cierre-completo'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Validar v92, búsqueda digital e histórica de cancelaciones
         run: |
           set -eu
-          grep -Fq "panel-de-deudas-shell-v94-monto-cancelado" sw.js
+          grep -Fq "panel-de-deudas-shell-v95-formulario-cierre" sw.js
           node --check sw.js
           node <<'NODE'
           const fs = require('node:fs');
@@ -41,13 +41,16 @@ jobs:
           const reader = fs.readFileSync('cl-nexus-reader.cjs','utf8');
           const returnsSql = fs.readFileSync('cln-v57-devoluciones-depuraciones.sql','utf8');
           const v94Sql = fs.readFileSync('supabase/migrations/20261216145202_v94_cierres_monto_cancelado.sql','utf8');
+          const v95Sql = fs.readFileSync('supabase/migrations/20261216000200_v95_formulario_cierre_completo.sql','utf8');
           for(const marker of ['const DEBT_GATE_ENABLED=true;','await controller.open(password);','cln_registrar_cierre_v57','cln_cancelar_cuenta_v57','cln_libro_totales_v57','cln_planilla_detalle_v57','cln_buscar_cierre_v57','clnOpenLibroV57','clnPrintCardV52','clnOpenRouteReportV56','cln_mover_tarjeta_v55','cln_editar_cobro_v54','cln_editar_contrato_v53','cln_anticipos_v52','inv_registrar_contrato_integrado','cln_existencias_contratos_v49','cln_supervision_v50','cln_primas_v51','Math.max(0,total-Math.round((Number(deposit.value)||0)*100))','...(returnCents?[returnCents]:[])','reloadNeeded','syncTimer','data.desde===from.value&&data.hasta===to.value','Monto total vendido: ','monto_ventas_periodo','monto_global_articulos','comision_vendedor_total','Comisión total de vendedores','total_abonado_cliente','[\"ruta\",\"Ruta\"]']) assert.ok(html.includes(marker),marker);
           assert.equal((html.match(/id="authLogin"/g)||[]).length,1);
           assert.ok(html.includes('Monto cancelado ($)') && html.includes('paid.max=String(row.total);'), 'campo de monto cancelado y límite del formulario');
+          assert.ok(html.includes('Registrar cierre de esta cuenta') && html.includes('row.vendedor') && html.includes('[\"cancelada\",\"Cancelada\"]'), 'formulario completo con datos de cuenta y tres tipos de cierre');
+          assert.ok(v95Sql.includes('saldo_pendiente_al_cancelar') && v95Sql.includes('vendedor.nombre vendedor'), 'búsqueda muestra vendedor y cancelación conserva saldo pendiente');
           assert.ok(v94Sql.includes('greatest(reversible - abonado_cliente,0)'), 'descuento vendedor por comisión no cubierta');
           assert.ok(v94Sql.includes('round(v.total * 0.01,2)'), 'descuento de supervisión del 1%');
           assert.ok(v94Sql.includes('total_descuentos_v66(p_id)'), 'compatibilidad con descuentos v66');
-          assert.ok(sw.includes('panel-de-deudas-shell-v94-monto-cancelado'));
+          assert.ok(sw.includes('panel-de-deudas-shell-v95-formulario-cierre'));
           assert.ok(sw.includes('if (url.origin !== self.location.origin) return'));
           assert.equal(manifest.start_url,'./');
           assert.equal(manifest.scope,'./');
