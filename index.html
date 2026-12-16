@@ -2708,44 +2708,91 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
  print.onclick=()=>{if(live()&&data&&!loading&&data.desde===from.value&&data.hasta===to.value)clnPrintCardV52("LIBRO DE VENTAS · REPORTE QUINCENAL",blocks,live);};
  searchForm.onsubmit=async e=>{e.preventDefault();if(searching||writing||!live())return;searching=true;search.disabled=true;results.replaceChildren();searchStatus.textContent="Buscando…";
  try{const [digitalResult,historicalResult]=await Promise.all([SB.rpc("cln_buscar_cierre_v57",{p_busqueda:query.value.trim()}),SB.rpc("cln_buscar_archivo_v56",{p_ruta:"",p_busqueda:query.value.trim(),p_pagina:0})]);if(!live())return;const rows=digitalResult.data,archive=historicalResult.data;if(digitalResult.error||!Array.isArray(rows))throw Error(digitalResult.error?.message||"Consulta de contratos inválida");if(historicalResult.error||!Array.isArray(archive?.filas))throw Error(historicalResult.error?.message||"Consulta histórica inválida");const historicalRows=archive.filas;searchStatus.textContent=(rows.length+historicalRows.length)+" coincidencias encontradas · "+rows.length+" digitales · "+historicalRows.length+" históricas";
- for(const row of rows){const card=el("section",null,"cln-adm-detail");card.append(el("strong",row.cliente+" · "+row.articulo),el("p",row.fecha+" · "+row.ruta+" · Valor "+money(row.total)+" · Saldo "+money(row.saldo)));
- if(row.cierre)card.append(el("p","Cuenta "+row.cierre));else{
- const closure=el("details"),summary=el("summary","Registrar devolución o depuración"),closeForm=el("form",null,"cln-adm-filters"),type=el("select"),closedDate=el("input"),reason=el("textarea"),condition=el("input"),paid=el("input"),cost=el("input"),depreciation=el("input"),closeSave=button("Registrar cierre","submit"),closeStatus=el("p");
- for(const [value,label] of [["devolucion","Devolución total"],["depurada","Depuración"]]){const option=el("option",label);option.value=value;type.append(option);}closedDate.type="date";closedDate.value=today;closedDate.min=row.fecha;closedDate.max=today;closedDate.required=true;reason.required=true;reason.minLength=3;reason.maxLength=1000;condition.maxLength=500;
- for(const i of [cost,depreciation,paid]){i.type="number";i.min="0";i.step="0.01";i.max="9999999999.99";}paid.required=true;paid.value="0";paid.max=String(row.total);
- field("Tipo",type,closeForm);field("Fecha de recolección o depuración",closedDate,closeForm);field("Motivo / detalle del cliente",reason,closeForm);field("Estado de mercadería",condition,closeForm);field("Monto cancelado ($)",paid,closeForm);field("Costo de mercadería ($)",cost,closeForm);field("Depreciación ($)",depreciation,closeForm);closeForm.append(closeSave,closeStatus);closeStatus.setAttribute("role","status");closure.append(summary,closeForm);card.append(closure);
- const setType=()=>{const dep=type.value==="depurada";condition.parentElement.hidden=dep;condition.disabled=dep;condition.required=!dep;paid.parentElement.hidden=false;paid.disabled=false;paid.required=true;for(const i of [cost,depreciation]){i.parentElement.hidden=!dep;i.disabled=!dep;i.required=dep;}closeSave.textContent=dep?"Registrar depuración":"Registrar devolución total";};type.onchange=setType;setType();
- let op=null;closeForm.onsubmit=async e=>{e.preventDefault();if(writing||!live())return;if(!op){if(!closeForm.checkValidity())return;if(type.value==="depurada"&&Number(depreciation.value)>Number(cost.value)){closeStatus.textContent="La depreciación no puede superar el costo.";return;}if(!confirm(type.value==="devolucion"?"¿Registrar devolución de TODOS los artículos? Se retirará la cuenta de rutas, se revertirán las comisiones correspondientes y se enviará la mercadería a revisión.":"¿Depurar esta cuenta y retirarla de rutas activas?"))return;
- op={p_id:row.contrato_id,p_tipo:type.value,p_fecha:closedDate.value,p_motivo:reason.value.trim(),p_datos:type.value==="devolucion"?{estado_mercaderia:condition.value.trim(),total_abonado_cliente:paid.value}:{costo:cost.value,depreciacion:depreciation.value,total_abonado_cliente:paid.value},p_op:crypto.randomUUID()};}
- writing=true;closeSave.disabled=search.disabled=true;for(const i of [type,closedDate,reason,condition,paid,cost,depreciation])i.disabled=true;
- try{const {data:d,error}=await SB.rpc("cln_registrar_cierre_v57",op);if(!live())return;if(error||d?.guardado!==true)throw Error(error?.message||"Registro no confirmado");card.replaceChildren(el("strong",row.cliente+" · "+(op.p_tipo==="devolucion"?"Devuelta":"Depurada")));await load();if(live())onChanged();}
- catch(e){if(live()){closeStatus.textContent="No confirmado: "+String(e.message||e)+". Reintenta o vuelve a buscar.";closeSave.textContent="Reintentar registro";closeSave.disabled=false;}}
- finally{writing=false;if(live())search.disabled=false;}};
- if(Number(row.saldo)>0){
- const discount=el("details"),discountTitle=el("summary","Registrar descuento"),df=el("form",null,"cln-adm-filters"),dd=el("input"),dm=el("input"),reasonD=el("textarea"),previewD=el("p"),saveD=button("Aplicar descuento","submit"),statusD=el("p");
- dd.type="date";dd.required=true;dd.value=today;dd.min=row.fecha;dd.max=today;
- dm.type="number";dm.required=true;dm.min="0.01";dm.step="0.01";dm.max=String(row.saldo);
- reasonD.required=true;reasonD.minLength=3;reasonD.maxLength=500;statusD.setAttribute("role","status");
- field("Fecha del descuento",dd,df);field("Monto descontado ($)",dm,df);field("Motivo",reasonD,df);
- df.append(previewD,saveD,statusD);discount.append(discountTitle,el("p","Solo administrador. No registra efectivo ni comisión. Aplica a contratos digitales vigentes."),df);card.append(discount);
- dm.oninput=()=>{previewD.textContent="Saldo después del descuento: "+money(Math.round((Number(row.saldo)-Number(dm.value))*100)/100);};dm.oninput();
- let pendingD=null;
- df.onsubmit=async e=>{e.preventDefault();if(writing||!live())return;
- if(!pendingD){if(!df.checkValidity()||!confirm("¿Aplicar descuento de "+money(dm.value)+" a "+row.cliente+"? No se registrará como cobro."))return;
- pendingD={p_id:row.contrato_id,p_op:crypto.randomUUID(),p_fecha:dd.value,p_monto:dm.value,p_esperado:row.saldo,p_motivo:reasonD.value.trim()};}
- writing=true;saveD.disabled=search.disabled=dd.disabled=dm.disabled=reasonD.disabled=true;
- try{const {data:d,error}=await SB.rpc("cln_registrar_descuento_v66",pendingD);if(!live())return;if(error||d?.guardado!==true)throw Error(error?.message||"Resultado no confirmado");card.replaceChildren(el("strong",row.cliente+" · Descuento registrado"),el("p","Nuevo saldo: "+money(d.saldo)));await load();if(live())onChanged();}
- catch(e){if(live()){statusD.textContent="No confirmado: "+String(e.message||e)+". Reintenta la misma operación o vuelve a consultar.";saveD.disabled=false;saveD.textContent="Reintentar descuento";}}
- finally{writing=false;if(live())search.disabled=false;}
- };
+ for(const row of rows){
+  const card=el("section",null,"cln-adm-detail");
+  const heading=el("strong",row.cliente+" · "+row.articulo);
+  const identity=el("div",null,"cln-adm-identity");
+  const info=(label,value)=>{const p=el("p");const b=el("strong",label+": ");p.append(b,document.createTextNode(value==null||value===""?"No disponible":String(value)));identity.append(p);};
+  info("DUI",row.dui);
+  info("Nombre",row.cliente);
+  info("Ruta",row.ruta);
+  info("Vendedor",row.vendedor);
+  info("Artículo",row.articulo);
+  info("Fecha de venta",row.fecha);
+  info("Monto de venta",money(row.total));
+  info("Saldo actual",money(row.saldo));
+  card.append(heading,identity);
+  if(row.cierre){card.append(el("p","Estado de la cuenta: "+row.cierre));}
+  else{
+   const closeForm=el("form",null,"cln-adm-filters"),type=el("select"),closedDate=el("input"),reason=el("textarea"),condition=el("input"),paid=el("input"),cost=el("input"),depreciation=el("input"),closeSave=button("Confirmar cierre","submit"),closeStatus=el("p");
+   for(const [value,label] of [["cancelada","Cancelada"],["devolucion","Devolución"],["depurada","Depurada"]]){const option=el("option",label);option.value=value;type.append(option);}
+   closedDate.type="date";closedDate.value=today;closedDate.min=row.fecha;closedDate.max=today;closedDate.required=true;
+   reason.required=true;reason.minLength=3;reason.maxLength=1000;condition.maxLength=500;
+   for(const i of [cost,depreciation,paid]){i.type="number";i.min="0";i.step="0.01";i.max="9999999999.99";}
+   paid.required=true;paid.value="0";paid.max=String(row.total);
+   field("Tipo de cierre",type,closeForm);
+   field("Fecha de cierre",closedDate,closeForm);
+   field("Motivo / detalle",reason,closeForm);
+   field("Estado de mercadería",condition,closeForm);
+   field("Monto cancelado ($)",paid,closeForm);
+   field("Costo de mercadería ($)",cost,closeForm);
+   field("Depreciación ($)",depreciation,closeForm);
+   closeForm.append(closeSave,closeStatus);closeStatus.setAttribute("role","status");
+   card.append(el("h4","Registrar cierre de esta cuenta"),closeForm);
+   const setType=()=>{
+    const dep=type.value==="depurada",ret=type.value==="devolucion",cancel=type.value==="cancelada";
+    condition.parentElement.hidden=!ret;condition.disabled=!ret;condition.required=ret;
+    paid.parentElement.hidden=cancel;paid.disabled=cancel;paid.required=!cancel;
+    for(const i of [cost,depreciation]){i.parentElement.hidden=!dep;i.disabled=!dep;i.required=dep;}
+    closeSave.textContent=cancel?"Registrar cancelación":dep?"Registrar depuración":"Registrar devolución";
+   };
+   type.onchange=setType;setType();
+   let op=null;
+   closeForm.onsubmit=async e=>{
+    e.preventDefault();if(writing||!live())return;
+    if(!op){
+     if(!closeForm.checkValidity())return;
+     if(type.value==="depurada"&&Number(depreciation.value)>Number(cost.value)){closeStatus.textContent="La depreciación no puede superar el costo.";return;}
+     const kind=type.value;
+     const message=kind==="cancelada"?"¿Confirmar como cancelada esta cuenta? Se retirará de las rutas activas.":kind==="devolucion"?"¿Registrar la devolución de todos los artículos? Se retirará de rutas y se enviará la mercadería a revisión.":"¿Registrar la depuración y retirar la cuenta de rutas activas?";
+     if(!confirm(message))return;
+     op=kind==="cancelada"
+      ?{p_id:row.contrato_id,p_fecha:closedDate.value,p_motivo:reason.value.trim(),p_op:crypto.randomUUID()}
+      :{p_id:row.contrato_id,p_tipo:kind,p_fecha:closedDate.value,p_motivo:reason.value.trim(),p_datos:kind==="devolucion"?{estado_mercaderia:condition.value.trim(),total_abonado_cliente:paid.value}:{costo:cost.value,depreciacion:depreciation.value,total_abonado_cliente:paid.value},p_op:crypto.randomUUID()};
+    }
+    writing=true;closeSave.disabled=search.disabled=true;
+    for(const i of [type,closedDate,reason,condition,paid,cost,depreciation])i.disabled=true;
+    try{
+     const rpc=op.p_tipo==="devolucion"||op.p_tipo==="depurada"?"cln_registrar_cierre_v57":"cln_cancelar_cuenta_v57";
+     const {data:d,error}=await SB.rpc(rpc,op);
+     if(!live())return;if(error||d?.guardado!==true)throw Error(error?.message||"Registro no confirmado");
+     card.replaceChildren(el("strong",row.cliente+" · "+(op.p_tipo||"cancelada")+" registrada"));
+     await load();if(live())onChanged();
+    }catch(e){
+     if(live()){closeStatus.textContent="No confirmado: "+String(e.message||e)+". Revisa la cuenta antes de reintentar.";closeSave.textContent="Reintentar";closeSave.disabled=false;}
+    }finally{writing=false;if(live())search.disabled=false;}
+   };
+  }
+  if(Number(row.saldo)>0){
+   const discount=el("details"),discountTitle=el("summary","Registrar descuento"),df=el("form",null,"cln-adm-filters"),dd=el("input"),dm=el("input"),reasonD=el("textarea"),previewD=el("p"),saveD=button("Aplicar descuento","submit"),statusD=el("p");
+   dd.type="date";dd.required=true;dd.value=today;dd.min=row.fecha;dd.max=today;
+   dm.type="number";dm.required=true;dm.min="0.01";dm.step="0.01";dm.max=String(row.saldo);
+   reasonD.required=true;reasonD.minLength=3;reasonD.maxLength=500;statusD.setAttribute("role","status");
+   field("Fecha del descuento",dd,df);field("Monto descontado ($)",dm,df);field("Motivo",reasonD,df);
+   df.append(previewD,saveD,statusD);discount.append(discountTitle,el("p","Solo administrador. No registra efectivo ni comisión. Aplica a contratos digitales vigentes."),df);card.append(discount);
+   dm.oninput=()=>{previewD.textContent="Saldo después del descuento: "+money(Math.round((Number(row.saldo)-Number(dm.value))*100)/100);};dm.oninput();
+   let pendingD=null;
+   df.onsubmit=async e=>{e.preventDefault();if(writing||!live())return;
+    if(!pendingD){if(!df.checkValidity()||!confirm("¿Aplicar descuento de "+money(dm.value)+" a "+row.cliente+"? No se registrará como cobro."))return;
+     pendingD={p_id:row.contrato_id,p_op:crypto.randomUUID(),p_fecha:dd.value,p_monto:dm.value,p_esperado:row.saldo,p_motivo:reasonD.value.trim()};}
+    writing=true;saveD.disabled=search.disabled=dd.disabled=dm.disabled=reasonD.disabled=true;
+    try{const {data:d,error}=await SB.rpc("cln_registrar_descuento_v66",pendingD);if(!live())return;if(error||d?.guardado!==true)throw Error(error?.message||"Resultado no confirmado");card.replaceChildren(el("strong",row.cliente+" · Descuento registrado"),el("p","Nuevo saldo: "+money(d.saldo)));await load();if(live())onChanged();}
+    catch(e){if(live()){statusD.textContent="No confirmado: "+String(e.message||e)+". Reintenta la misma operación o vuelve a buscar.";saveD.disabled=false;saveD.textContent="Reintentar descuento";}}
+    finally{writing=false;if(live())search.disabled=false;}
+   };
+  }
+  results.append(card);
  }
- if(Number(row.saldo)!==0)card.append(el("p","Cancelación disponible al quedar saldo cero."));else{
- const date=el("input");date.type="date";date.value=today;date.min=row.fecha;date.max=today;const motivo=el("input");motivo.maxLength=1000;const cancel=button("Marcar cuenta como cancelada");field("Fecha de cancelación",date,card);field("Observaciones",motivo,card);card.append(cancel);
- let pending=null;cancel.onclick=async()=>{if(writing||!live()||!date.checkValidity()||!date.value)return;if(!pending){if(!confirm("¿Confirmar cuenta completamente pagada?"))return;pending={p_id:row.contrato_id,p_fecha:date.value,p_motivo:motivo.value.trim(),p_op:crypto.randomUUID()};}writing=true;cancel.disabled=date.disabled=motivo.disabled=search.disabled=true;
- try{const {data:d,error}=await SB.rpc("cln_cancelar_cuenta_v57",pending);if(!live())return;if(error||d?.guardado!==true)throw Error(error?.message||"Cierre no confirmado");pending=null;card.replaceChildren(el("strong",row.cliente+" · Cancelada"));searchStatus.textContent="Cuenta cancelada correctamente.";await load();if(live())onChanged();}
- catch(e){if(live()){searchStatus.textContent="No confirmado: "+String(e.message||e)+". Reintenta el mismo registro o vuelve a buscar.";cancel.textContent="Reintentar cancelación";cancel.disabled=false;}}
- finally{writing=false;if(live())search.disabled=false;}};
- }}results.append(card);}
  for(const row of historicalRows){
   const card=el("section",null,"cln-adm-detail"),source=row.origen==="excel_v43"?"Tarjeta histórica":"Archivo anterior · solo consulta",value=Number(row.valor_original);
   card.append(el("strong",row.cliente+" · "+row.articulo),el("p",source+" · "+row.ruta+" · Tarjeta "+row.numero_ruta+" · Valor "+(Number.isFinite(value)?money(value):"No disponible")+" · Saldo "+(row.saldo_actual==null?"No verificable":money(Number(row.saldo_actual)))));
