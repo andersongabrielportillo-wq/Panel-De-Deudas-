@@ -1886,7 +1886,7 @@ function clnOpenArchivePaymentsV44(panel,row,active,onBack,onNext=null){
       save.textContent=choices.find(x=>x[0]===selected)[1];
      }
      for(const [type,title] of choices){const b=button(title);b.type="button";b.dataset.close=type;b.onclick=()=>{if(op)return;selected=type;configure();dirty=true;};actions.append(b);}
-     f.append(actions,date,paid,supervisor,reason,condition,cost,dec,save);formHost.append(f);configure();
+     f.insertBefore(actions,f.firstChild);f.append(save);formHost.append(f);configure();
      f.onsubmit=async e=>{
       e.preventDefault();if(!live()||busy||pending)return;
       if(!op){
