@@ -961,8 +961,8 @@ $function$
  INSERT INTO cln_admin_internal.cierres_comerciales_v57(contrato_id,op_id,tipo,fecha,fecha_venta,valor,prima,abonos,saldo,ultimo_abono,datos,motivo,actor)
  VALUES(p_id,p_op,p_tipo,p_fecha,c.fecha,v.total,pr,a,saldo,coalesce(ultimo,pr),d,trim(p_motivo),u);
  IF p_tipo IN ('devolucion','depurada') THEN
- descuento_vendedor:=CASE WHEN pagada THEN greatest(reversible-abonado_cliente,0) ELSE reversible END;
- INSERT INTO cln_admin_internal.reversiones_devolucion_v57 VALUES(p_id,persona,'vendedor',p_fecha,descuento_vendedor,CASE WHEN pagada THEN 'descuento_planilla' ELSE 'pendiente_revertida' END,jsonb_build_object('comision_original',c.comision_total,'comision_reversible',reversible,'total_abonado_cliente',abonado_cliente,'descuento_calculado',descuento_vendedor,'bateria',bono,'productividad',prod));
+ descuento_vendedor:=greatest(reversible-abonado_cliente,0);
+ INSERT INTO cln_admin_internal.reversiones_devolucion_v57 VALUES(p_id,persona,'vendedor',p_fecha,descuento_vendedor,'descuento_planilla',jsonb_build_object('comision_original',c.comision_total,'comision_reversible',reversible,'total_abonado_cliente',abonado_cliente,'descuento_calculado',descuento_vendedor,'bateria',bono,'productividad',prod));
  IF NOT pagada THEN
  UPDATE public.inv_contrato_detalles SET comision_linea=0 WHERE contrato_id=p_id;
  UPDATE public.inv_contratos SET comision_total=prod,actualizado_en=clock_timestamp() WHERE id=p_id;
