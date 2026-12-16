@@ -45,8 +45,8 @@ BEGIN
   END IF;
 
   IF EXISTS (
-    SELECT 1 FROM jsonb_object_keys(p_datos) AS k
-    WHERE k NOT IN ('estado_mercaderia','costo','depreciacion','total_abonado_cliente')
+    SELECT 1 FROM jsonb_object_keys(p_datos) AS keys(key)
+    WHERE key NOT IN ('estado_mercaderia','costo','depreciacion','total_abonado_cliente')
   ) THEN
     RAISE EXCEPTION 'Campo no permitido';
   END IF;
