@@ -1,9 +1,10 @@
+# Validation runs on the release candidate; deployment remains restricted to main.
 name: CL Nexus v96 - Validar cierres históricos
 on:
   pull_request:
     branches: [cln-v95-cierres-historicos]
   push:
-    branches: [main, cln-v96-release-candidate]
+    branches: [main, cln-v96-release-candidate, cln-v96-release-candidate2]
 permissions:
   contents: read
   pages: write
@@ -50,7 +51,7 @@ jobs:
           assert.ok(sw.includes('panel-de-deudas-shell-v96-cierres-historicos'),'cache versionada');
           assert.equal(manifest.start_url,'./');
           assert.equal(manifest.scope,'./');
-          const scripts=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
+          const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(s=>s.trim());
           assert.ok(scripts.length>=3,'scripts inline disponibles');
           for(const code of scripts)new vm.Script(code);
           console.log('CL Nexus v96: JavaScript, cuatro acciones, monto cancelado, supervisor, RPC y regla de comisión validados.');
