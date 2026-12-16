@@ -16,7 +16,7 @@ BEGIN
  IF p_tipo IS NULL OR p_tipo NOT IN ('devolucion','depurada') OR p_id IS NULL OR p_op IS NULL OR p_fecha IS NULL OR p_fecha>(now() AT TIME ZONE 'America/El_Salvador')::date OR length(coalesce(trim(p_motivo),'')) NOT BETWEEN 3 AND 1000 OR jsonb_typeof(p_datos) IS DISTINCT FROM 'object' OR octet_length(p_datos::text)>10000 THEN RAISE EXCEPTION 'Datos inválidos';END IF;
  IF EXISTS(SELECT 1 FROM jsonb_object_keys(p_datos) k WHERE k NOT IN ('estado_mercaderia','costo','depreciacion','total_abonado_cliente')) THEN RAISE EXCEPTION 'Campo no permitido';END IF;
  IF p_tipo='devolucion' AND length(coalesce(trim(p_datos->>'estado_mercaderia'),'')) NOT BETWEEN 2 AND 500 THEN RAISE EXCEPTION 'Indique el estado de la mercadería';END IF;
- IF coalesce(p_datos->>'total_abonado_cliente','') !~ '^[0-9]{1,10}([.][0-9]{1,2})?
+ IF coalesce(p_datos->>'total_abonado_cliente','') !~ '^[0-9]{1,10}([.][0-9]{1,2})' THEN RAISE EXCEPTION 'Indique el monto cancelado';END IF;
  IF coalesce(p_datos->>'costo','') !~ '^[0-9]{1,10}([.][0-9]{1,2})?$' OR coalesce(p_datos->>'depreciacion','') !~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN RAISE EXCEPTION 'Costo y depreciación requeridos';END IF;
  costo:=(p_datos->>'costo')::numeric;deprec:=(p_datos->>'depreciacion')::numeric;
  IF deprec>costo THEN RAISE EXCEPTION 'Depreciación supera costo';END IF;
