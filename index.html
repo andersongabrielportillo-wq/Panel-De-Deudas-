@@ -2811,7 +2811,7 @@ function clnOpenLibroV57(host,active,onChanged,salesNodes=[]){
     reason.maxLength=1000;reason.placeholder="Motivo u observaciones";reason.required=action!=="cancelada";
     for(const input of [paid,cost,depreciation]){input.type="number";input.min="0";input.max="9999999999.99";input.step="0.01";}
     paid.max=String(Number(row.valor_original)||Number(row.valor)||9999999999.99);paid.value="0";paid.required=action!=="cancelada";
-    supervisor.maxLength=150;supervisor.placeholder="Nombre del supervisor de esta venta";
+    supervisor.maxLength=150;supervisor.required=action!=="cancelada";supervisor.placeholder="Nombre del supervisor de esta venta";
     condition.maxLength=500;condition.placeholder="Estado de la mercadería al recibirla";
     condition.required=action==="devolucion"||action==="recogida";
     cost.required=depreciation.required=action==="depurada";
